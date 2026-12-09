@@ -1,0 +1,30 @@
+@import 'tailwindcss';
+@import './quran-nu.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+@source '../**/*.vue';
+
+@theme {
+    --font-sans: 'Plus Jakarta Sans', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-quran: 'LPMQ', 'Amiri Quran', 'Scheherazade New', serif;
+    --color-alazhar-blue: #1d4ed8;
+    --color-alazhar-sky: #0ea5e9;
+    --color-alazhar-gold: #f59e0b;
+}
+
+@layer utilities {
+    .font-quran {
+        font-family: var(--font-quran);
+    }
+}
+
+@layer base {
+    body {
+        @apply bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 antialiased transition-colors duration-200;
+    }
+}

@@ -1,0 +1,144 @@
+@font-face {
+    font-family: 'surah';
+    src: url('/fonts/surah.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'LPMQ';
+    src: url('/fonts/lpmq.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap;
+}
+
+[class^="icon-"]:before, [class*=" icon-"]:before {
+    font-family: 'surah' !important;
+    speak: never;
+    font-style: normal;
+    font-weight: normal;
+    font-variant: normal;
+    text-transform: none;
+    line-height: 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-0:before{content:""}
+.icon-1:before{content:""}
+.icon-2:before{content:""}
+.icon-3:before{content:""}
+.icon-4:before{content:""}
+.icon-5:before{content:""}
+.icon-6:before{content:""}
+.icon-7:before{content:""}
+.icon-8:before{content:""}
+.icon-9:before{content:""}
+.icon-10:before{content:""}
+.icon-11:before{content:""}
+.icon-12:before{content:""}
+.icon-13:before{content:""}
+.icon-14:before{content:""}
+.icon-15:before{content:""}
+.icon-16:before{content:""}
+.icon-17:before{content:""}
+.icon-18:before{content:""}
+.icon-19:before{content:""}
+.icon-20:before{content:""}
+.icon-21:before{content:""}
+.icon-22:before{content:""}
+.icon-23:before{content:""}
+.icon-24:before{content:""}
+.icon-25:before{content:""}
+.icon-26:before{content:""}
+.icon-27:before{content:""}
+.icon-28:before{content:""}
+.icon-29:before{content:""}
+.icon-30:before{content:""}
+.icon-31:before{content:""}
+.icon-32:before{content:""}
+.icon-33:before{content:""}
+.icon-34:before{content:""}
+.icon-35:before{content:""}
+.icon-36:before{content:""}
+.icon-37:before{content:""}
+.icon-38:before{content:""}
+.icon-39:before{content:""}
+.icon-40:before{content:""}
+.icon-41:before{content:""}
+.icon-42:before{content:""}
+.icon-43:before{content:""}
+.icon-44:before{content:""}
+.icon-45:before{content:""}
+.icon-46:before{content:""}
+.icon-47:before{content:""}
+.icon-48:before{content:""}
+.icon-49:before{content:""}
+.icon-50:before{content:""}
+.icon-51:before{content:""}
+.icon-52:before{content:""}
+.icon-53:before{content:""}
+.icon-54:before{content:""}
+.icon-55:before{content:""}
+.icon-56:before{content:""}
+.icon-57:before{content:""}
+.icon-58:before{content:""}
+.icon-59:before{content:""}
+.icon-60:before{content:""}
+.icon-61:before{content:""}
+.icon-62:before{content:""}
+.icon-63:before{content:""}
+.icon-64:before{content:""}
+.icon-65:before{content:""}
+.icon-66:before{content:""}
+.icon-67:before{content:""}
+.icon-68:before{content:""}
+.icon-69:before{content:""}
+.icon-70:before{content:""}
+.icon-71:before{content:""}
+.icon-72:before{content:""}
+.icon-73:before{content:""}
+.icon-74:before{content:""}
+.icon-75:before{content:""}
+.icon-76:before{content:""}
+.icon-77:before{content:""}
+.icon-78:before{content:""}
+.icon-79:before{content:""}
+.icon-80:before{content:""}
+.icon-81:before{content:""}
+.icon-82:before{content:""}
+.icon-83:before{content:""}
+.icon-84:before{content:""}
+.icon-85:before{content:""}
+.icon-86:before{content:""}
+.icon-87:before{content:""}
+.icon-88:before{content:""}
+.icon-89:before{content:""}
+.icon-90:before{content:""}
+.icon-91:before{content:""}
+.icon-92:before{content:""}
+.icon-93:before{content:""}
+.icon-94:before{content:""}
+.icon-95:before{content:""}
+.icon-96:before{content:""}
+.icon-97:before{content:""}
+.icon-98:before{content:""}
+.icon-99:before{content:""}
+.icon-100:before{content:""}
+.icon-101:before{content:""}
+.icon-102:before{content:""}
+.icon-103:before{content:""}
+.icon-104:before{content:""}
+.icon-105:before{content:""}
+.icon-106:before{content:""}
+.icon-107:before{content:""}
+.icon-108:before{content:""}
+.icon-109:before{content:""}
+.icon-110:before{content:""}
+.icon-111:before{content:""}
+.icon-112:before{content:""}
+.icon-113:before{content:""}
+.icon-114:before{content:""}
+.icon-115:before{content:""}
