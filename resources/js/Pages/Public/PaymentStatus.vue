@@ -23,7 +23,7 @@ const props = defineProps({
     transaction: Object,
 });
 
-const { pushSupported, webpushEnabled, isPushSubscribed, pushBusy, togglePush } = usePwaAndPush();
+const { pushSupported, webpushEnabled, isPushSubscribed, pushBusy, enablePush } = usePwaAndPush();
 
 const status = ref(props.transaction.status);
 const receiptUrl = ref(props.transaction.receipt_url);
@@ -284,7 +284,7 @@ onUnmounted(() => {
                         v-if="!isPushSubscribed"
                         type="button"
                         :disabled="pushBusy"
-                        @click="togglePush"
+                        @click="enablePush"
                         class="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer disabled:opacity-60"
                     >
                         <BellRing class="w-3.5 h-3.5" />

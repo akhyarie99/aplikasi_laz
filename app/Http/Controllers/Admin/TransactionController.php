@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\GeneratePersonalizedPrayerVoiceJob;
 use App\Jobs\SendWaNotificationJob;
 use App\Models\Donor;
 use App\Models\Program;
@@ -142,6 +143,11 @@ class TransactionController extends Controller
         if ($request->boolean('send_wa_receipt')) {
             SendWaNotificationJob::dispatch('payment_receipt', $transaction->id);
             WebPushService::dispatchDonorReceiptPush($transaction);
+        } elseif (Program::whereKey($validated['program_id'])
+            ->where(fn ($q) => $q->whereNotNull('prayer_voice_path')->orWhere('prayer_voice_mode', 'full_ai'))
+            ->exists()
+        ) {
+            GeneratePersonalizedPrayerVoiceJob::dispatch($transaction->id);
         }
 
         return redirect()

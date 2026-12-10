@@ -15,7 +15,7 @@ class RupiahHelper
             return 'Nol Rupiah';
         }
 
-        return trim(self::convertWords($number)) . ' Rupiah';
+        return trim(preg_replace('/\s+/', ' ', self::convertWords($number)) ?? '') . ' Rupiah';
     }
 
     private static function convertWords(int $number): string

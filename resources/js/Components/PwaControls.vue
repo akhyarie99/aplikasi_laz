@@ -31,6 +31,7 @@ const {
     isPushSubscribed,
     pushBusy,
     pushError,
+    enablePush,
     togglePush,
 } = usePwaAndPush();
 
@@ -153,7 +154,7 @@ function badgeClass(type) {
                 </button>
             </div>
 
-            <!-- Browser Web Push Status Toggle Bar -->
+            <!-- Browser Web Push Status Bar (no one-click unsubscribe trap for users) -->
             <div
                 v-if="pushSupported && webpushEnabled"
                 class="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2"
@@ -168,16 +169,20 @@ function badgeClass(type) {
                         {{ isPushSubscribed ? 'Push Web Aktif di Perangkat Ini' : 'Push Web Belum Diaktifkan' }}
                     </span>
                 </div>
+                <span
+                    v-if="isPushSubscribed"
+                    class="shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-600 text-white"
+                >
+                    Aktif ✓
+                </span>
                 <button
+                    v-else
                     type="button"
                     :disabled="pushBusy"
-                    @click="togglePush"
-                    class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer disabled:opacity-50"
-                    :class="isPushSubscribed
-                        ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-                        : 'bg-blue-600 hover:bg-blue-700 text-white'"
+                    @click="enablePush"
+                    class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer disabled:opacity-50"
                 >
-                    {{ pushBusy ? '...' : (isPushSubscribed ? 'Nonaktifkan' : 'Aktifkan') }}
+                    {{ pushBusy ? '...' : 'Aktifkan' }}
                 </button>
             </div>
 

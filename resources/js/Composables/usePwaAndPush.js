@@ -106,6 +106,26 @@ export function usePwaAndPush() {
         return !isInstalled.value;
     });
 
+    async function saveSubscriptionToServer(sub) {
+        const json = sub.toJSON();
+        if (!json?.endpoint || !json?.keys) return null;
+
+        const res = await axios.post(route('push.subscribe'), {
+            endpoint: json.endpoint,
+            keys: json.keys,
+            content_encoding: 'aes128gcm',
+        });
+
+        try {
+            sessionStorage.setItem('laz_push_synced_ep', json.endpoint);
+            if (res.data?.donor_id) {
+                sessionStorage.setItem('laz_push_bound_key', `${res.data.donor_id}:${json.endpoint}`);
+            }
+        } catch {}
+
+        return res.data;
+    }
+
     async function bindDonorEndpoint(endpoint) {
         const donorId = page.props.auth?.donor?.id;
         if (!donorId || !endpoint) return;
@@ -127,10 +147,30 @@ export function usePwaAndPush() {
         if (!pushSupported.value) return;
         try {
             const reg = await navigator.serviceWorker.ready;
-            const sub = await reg.pushManager.getSubscription();
+            let sub = await reg.pushManager.getSubscription();
+
+            // Auto-resubscribe silently whenever browser notification permission is still 'granted'
+            if (!sub && webpushEnabled.value && Notification.permission === 'granted') {
+                try {
+                    sub = await reg.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: urlBase64ToUint8Array(page.props.webpush.public_key),
+                    });
+                    await saveSubscriptionToServer(sub);
+                } catch {
+                    // Browser or VAPID rejected silent re-subscribe
+                }
+            }
+
             isPushSubscribed.value = Boolean(sub);
+
             if (sub?.endpoint) {
-                await bindDonorEndpoint(sub.endpoint);
+                const alreadySynced = sessionStorage.getItem('laz_push_synced_ep') === sub.endpoint;
+                if (!alreadySynced && webpushEnabled.value) {
+                    await saveSubscriptionToServer(sub);
+                } else {
+                    await bindDonorEndpoint(sub.endpoint);
+                }
             }
         } catch {
             // Ignore service worker readiness errors
@@ -206,7 +246,7 @@ export function usePwaAndPush() {
 
     async function promptInstall(withPushSubscription = false) {
         if (withPushSubscription && pushSupported.value && webpushEnabled.value && !isPushSubscribed.value) {
-            await togglePush().catch(() => {});
+            await enablePush().catch(() => {});
         }
 
         if (deferredPrompt.value) {
@@ -233,6 +273,51 @@ export function usePwaAndPush() {
         installGuideStepOpen.value = true;
     }
 
+    async function subscribeBrowserPush(reg) {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+            pushError.value = permission === 'denied'
+                ? 'Izin notifikasi diblokir browser. Klik ikon gembok/setelan di bilah alamat untuk mengizinkan Notifikasi.'
+                : 'Izin notifikasi belum disetujui.';
+            return false;
+        }
+
+        const sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(page.props.webpush.public_key),
+        });
+
+        await saveSubscriptionToServer(sub);
+        isPushSubscribed.value = true;
+        return true;
+    }
+
+    async function enablePush() {
+        pushError.value = '';
+        if (!pushSupported.value || !webpushEnabled.value) {
+            pushError.value = 'Browser atau konfigurasi VAPID belum mendukung Web Push.';
+            return false;
+        }
+
+        pushBusy.value = true;
+        try {
+            const reg = await navigator.serviceWorker.ready;
+            const existing = await reg.pushManager.getSubscription();
+            if (existing) {
+                await saveSubscriptionToServer(existing);
+                isPushSubscribed.value = true;
+                return true;
+            }
+
+            return await subscribeBrowserPush(reg);
+        } catch (err) {
+            pushError.value = err?.response?.data?.message || err?.message || 'Gagal mengaktifkan push notifikasi.';
+            return false;
+        } finally {
+            pushBusy.value = false;
+        }
+    }
+
     async function togglePush() {
         pushError.value = '';
         if (!pushSupported.value || !webpushEnabled.value) {
@@ -250,37 +335,13 @@ export function usePwaAndPush() {
                 await existing.unsubscribe();
                 try {
                     sessionStorage.removeItem('laz_push_bound_key');
+                    sessionStorage.removeItem('laz_push_synced_ep');
                 } catch {}
                 isPushSubscribed.value = false;
                 return false;
             }
 
-            const permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-                pushError.value = 'Izin notifikasi ditolak oleh browser.';
-                return false;
-            }
-
-            const sub = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(page.props.webpush.public_key),
-            });
-
-            const json = sub.toJSON();
-            const res = await axios.post(route('push.subscribe'), {
-                endpoint: json.endpoint,
-                keys: json.keys,
-                content_encoding: 'aes128gcm',
-            });
-
-            if (res.data?.donor_id && json.endpoint) {
-                try {
-                    sessionStorage.setItem('laz_push_bound_key', `${res.data.donor_id}:${json.endpoint}`);
-                } catch {}
-            }
-
-            isPushSubscribed.value = true;
-            return true;
+            return await subscribeBrowserPush(reg);
         } catch (err) {
             pushError.value = err?.response?.data?.message || err?.message || 'Gagal mengaktifkan push notifikasi.';
             return false;
@@ -307,6 +368,7 @@ export function usePwaAndPush() {
         isPushSubscribed,
         pushBusy,
         pushError,
+        enablePush,
         togglePush,
     };
 }

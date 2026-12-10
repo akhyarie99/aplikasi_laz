@@ -144,6 +144,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth'])->group(function () 
     // Program Management (Admin Program, Admin Keuangan, Super Admin)
     Route::get('/programs', [ProgramController::class, 'index'])->name('programs.index');
     Route::middleware('role:admin_program,admin_keuangan')->group(function () {
+        Route::post('/programs/preview-voice', [ProgramController::class, 'previewVoice'])->name('programs.preview-voice');
         Route::post('/programs', [ProgramController::class, 'store'])->name('programs.store');
         Route::put('/programs/{program}', [ProgramController::class, 'update'])->name('programs.update');
         Route::delete('/programs/{program}', [ProgramController::class, 'destroy'])->name('programs.destroy');

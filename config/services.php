@@ -53,4 +53,12 @@ return [
         'subject' => env('VAPID_SUBJECT', 'mailto:info@lazalazharcilacap.org'),
     ],
 
+    'prayer_voice' => [
+        'enabled' => (bool) env('PRAYER_VOICE_PERSONALIZED', true),
+        'tts_voice' => env('PRAYER_VOICE_TTS_NAME', 'id-ID-ArdiNeural'),
+        'tts_rate' => env('PRAYER_VOICE_TTS_RATE', '-4%'),
+        'python_bin' => env('PRAYER_VOICE_PYTHON_BIN'),
+        'ffmpeg_bin' => env('PRAYER_VOICE_FFMPEG_BIN'),
+    ],
+
 ];

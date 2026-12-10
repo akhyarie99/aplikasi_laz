@@ -40,7 +40,7 @@ const props = defineProps({
 });
 
 const page = usePage();
-const { pushSupported, webpushEnabled, isPushSubscribed, pushBusy, togglePush } = usePwaAndPush();
+const { pushSupported, webpushEnabled, isPushSubscribed, pushBusy, enablePush } = usePwaAndPush();
 const needsRegistration = computed(() => Boolean(page.props.flash?.needs_registration));
 const registerMode = ref(needsRegistration.value);
 
@@ -390,18 +390,22 @@ function statusBadge(status) {
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 self-start sm:self-center">
-                        <button
-                            v-if="pushSupported && webpushEnabled"
-                            type="button"
-                            :disabled="pushBusy"
-                            @click="togglePush"
-                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-60"
-                            :class="isPushSubscribed
-                                ? 'bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-100 border-emerald-300/40'
-                                : 'bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border-amber-300/40'"
+                        <span
+                            v-if="pushSupported && webpushEnabled && isPushSubscribed"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border bg-emerald-500/25 text-emerald-100 border-emerald-300/40"
                         >
                             <BellRing class="w-3.5 h-3.5" />
-                            {{ isPushSubscribed ? 'Notif E-Kwitansi Aktif' : 'Aktifkan Notif E-Kwitansi' }}
+                            Notif E-Kwitansi Aktif ✓
+                        </span>
+                        <button
+                            v-else-if="pushSupported && webpushEnabled"
+                            type="button"
+                            :disabled="pushBusy"
+                            @click="enablePush"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border-amber-300/40 transition cursor-pointer disabled:opacity-60"
+                        >
+                            <BellRing class="w-3.5 h-3.5" />
+                            {{ pushBusy ? 'Memproses...' : 'Aktifkan Notif E-Kwitansi' }}
                         </button>
                         <button
                             type="button"

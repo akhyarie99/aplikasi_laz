@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
 use App\Models\User;
+use App\Services\PrayerVoiceService;
 use App\Services\WaResponderService;
 use Database\Seeders\FundCategorySeeder;
 use Database\Seeders\ProgramSeeder;
@@ -337,5 +338,227 @@ class ProgramPrayerTest extends TestCase
             'invoiceNumber' => 'KW-CLASSIC-001',
             'token' => 'wrongtoken',
         ]))->assertStatus(403);
+    }
+
+    public function test_personalized_prayer_voice_combines_donor_intro_with_program_template_and_skips_anonymous(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'crm.waresponder.com/*' => Http::response(['status' => 'sent'], 200),
+        ]);
+
+        $program = Program::where('code', 'PRG-YTM')->firstOrFail();
+        $voiceService = app(PrayerVoiceService::class);
+
+        $donorMale = Donor::create(['name' => 'Akhyar!', 'gender' => 'L', 'phone_whatsapp' => '628111111111']);
+        $donorFemale = Donor::create(['name' => 'Siti Aminah', 'gender' => 'P', 'phone_whatsapp' => '628222222222']);
+
+        $txMale = Transaction::create([
+            'invoice_number' => 'LAZ-VOICE-01',
+            'donor_id' => $donorMale->id,
+            'is_anonymous' => false,
+            'gross_amount' => 100000,
+            'admin_fee' => 0,
+            'net_amount' => 100000,
+            'payment_type' => 'qris',
+            'payment_channel' => 'qris',
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        TransactionItem::create([
+            'transaction_id' => $txMale->id,
+            'program_id' => $program->id,
+            'amount' => 100000,
+        ]);
+
+        $introMale = $voiceService->buildIntroText($txMale, $program);
+        $this->assertStringContainsString('Bapak Akhyar', $introMale);
+        $this->assertStringNotContainsString('!', $introMale);
+        $this->assertStringContainsString('Santunan Anak Yatim', $introMale);
+
+        $txFemale = Transaction::create([
+            'invoice_number' => 'LAZ-VOICE-02',
+            'donor_id' => $donorFemale->id,
+            'is_anonymous' => true,
+            'gross_amount' => 50000,
+            'admin_fee' => 0,
+            'net_amount' => 50000,
+            'payment_type' => 'qris',
+            'payment_channel' => 'qris',
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        TransactionItem::create([
+            'transaction_id' => $txFemale->id,
+            'program_id' => $program->id,
+            'amount' => 50000,
+        ]);
+
+        $this->assertStringContainsString('Sahabat Dermawan, Hamba Allah', $voiceService->buildIntroText($txFemale, $program));
+        $txFemale->is_anonymous = false;
+        $this->assertStringContainsString('Ibu Siti Aminah', $voiceService->buildIntroText($txFemale, $program));
+        $txFemale->is_anonymous = true;
+
+        // Ensure real FFmpeg is available for full audio concatenation test; skip merge step only if missing
+        $ffmpeg = $voiceService->findFfmpeg();
+        if (! $ffmpeg) {
+            $this->markTestSkipped('FFmpeg binary not found on host.');
+        }
+
+        // Create a real short valid MP3 template using FFmpeg lavfi sine source
+        Storage::disk('public')->makeDirectory('programs/prayers');
+        $templateRelative = 'programs/prayers/template-test.mp3';
+        $templateAbs = Storage::disk('public')->path($templateRelative);
+        $genProcess = new \Symfony\Component\Process\Process([
+            $ffmpeg, '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.4', '-c:a', 'libmp3lame', '-b:a', '64k', $templateAbs,
+        ]);
+        $genProcess->run();
+        $this->assertTrue($genProcess->isSuccessful());
+        $program->update(['prayer_voice_path' => $templateRelative]);
+
+        // Anonymous donor stays on template without exposing personal voice file
+        $anonPath = $voiceService->ensurePersonalizedVoice($txFemale);
+        $this->assertSame($templateRelative, $anonPath);
+        $this->assertNull($txFemale->fresh()->prayer_voice_generated_path);
+
+        // Bind offline subclass that synthesizes deterministic valid MP3 intro clip (no external TTS network needed in test)
+        $fakeService = new class($ffmpeg) extends PrayerVoiceService {
+            public function __construct(private string $ffmpegBin) {}
+
+            protected function synthesizeSegment(string $text, string $voice, string $outputPath, ?string $rate = null, ?string $pitch = null): bool
+            {
+                $p = new \Symfony\Component\Process\Process([
+                    $this->ffmpegBin, '-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=0.4', '-c:a', 'libmp3lame', '-b:a', '64k', $outputPath,
+                ]);
+                $p->run();
+
+                return $p->isSuccessful();
+            }
+        };
+        app()->instance(PrayerVoiceService::class, $fakeService);
+
+        $job = new SendWaNotificationJob('payment_receipt', $txMale->id);
+        $job->handle(app(WaResponderService::class));
+
+        $expectedPath = 'prayers/generated/LAZ-VOICE-01.mp3';
+        $this->assertSame($expectedPath, $txMale->fresh()->prayer_voice_generated_path);
+        Storage::disk('public')->assertExists($expectedPath);
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://crm.waresponder.com/api/v1/messages/send'
+            && $req['type'] === 'audio'
+            && str_contains($req['url'], $expectedPath));
+
+        $this->getJson(route('api.transactions.status', $txMale->invoice_number))
+            ->assertOk()
+            ->assertJsonPath('prayer_response.voice_url', asset('storage/' . $expectedPath));
+    }
+
+    public function test_full_ai_multilingual_arabic_indonesian_english_voice_and_admin_preview(): void
+    {
+        Storage::fake('public');
+        Http::fake([
+            'crm.waresponder.com/*' => Http::response(['status' => 'sent'], 200),
+        ]);
+
+        $voiceService = app(PrayerVoiceService::class);
+        $this->assertSame('ar-SA-HamedNeural', $voiceService->resolveVoiceId('ar', 'male'));
+        $this->assertSame('id-ID-ArdiNeural', $voiceService->resolveVoiceId('id', 'male'));
+        $this->assertSame('en-US-AndrewNeural', $voiceService->resolveVoiceId('en', 'male'));
+        $this->assertSame('ar-SA-ZariyahNeural', $voiceService->resolveVoiceId('ar', 'female'));
+        $this->assertSame('id-ID-GadisNeural', $voiceService->resolveVoiceId('id', 'female'));
+        $this->assertSame('en-US-JennyNeural', $voiceService->resolveVoiceId('en', 'female'));
+
+        $program = Program::where('code', 'PRG-AIR')->firstOrFail();
+        $program->update([
+            'prayer_voice_path' => null,
+            'prayer_voice_mode' => 'full_ai',
+            'prayer_voice_language' => 'id',
+            'prayer_voice_gender' => 'male',
+            'prayer_voice_script' => "[ar]بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ[/ar] Semoga berkah bagi {nama_sapaan} atas donasi {program} sebesar {nominal_terbilang}. [en]May Allah bless {nama_en} for {nominal_en}.[/en]",
+        ]);
+
+        $donor = Donor::create(['name' => 'Ahmad', 'gender' => 'L', 'phone_whatsapp' => '628123400001']);
+        $tx = Transaction::create([
+            'invoice_number' => 'LAZ-3LANG-01',
+            'donor_id' => $donor->id,
+            'is_anonymous' => false,
+            'gross_amount' => 250000,
+            'admin_fee' => 0,
+            'net_amount' => 250000,
+            'payment_type' => 'qris',
+            'payment_channel' => 'qris',
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        TransactionItem::create([
+            'transaction_id' => $tx->id,
+            'program_id' => $program->id,
+            'amount' => 250000,
+        ]);
+
+        $script = $voiceService->buildFullAiScript($program, $donor->name, $donor->gender, 250000);
+        $this->assertStringContainsString('Bapak Ahmad', $script);
+        $this->assertStringContainsString('Air Bersih', $script);
+        $this->assertStringContainsString('dua ratus lima puluh ribu rupiah', $script);
+        $this->assertStringContainsString('Mr. Ahmad', $script);
+        $this->assertStringContainsString('250,000 Indonesian Rupiah', $script);
+
+        $segments = $voiceService->splitMultilingualSegments($script, 'id');
+        $this->assertCount(3, $segments);
+        $this->assertSame('ar', $segments[0]['lang']);
+        $this->assertSame('id', $segments[1]['lang']);
+        $this->assertSame('en', $segments[2]['lang']);
+
+        $ffmpeg = $voiceService->findFfmpeg();
+        if (! $ffmpeg) {
+            $this->markTestSkipped('FFmpeg binary not found on host.');
+        }
+
+        $capturedVoices = [];
+        $fakeMultilingualService = new class($ffmpeg, $capturedVoices) extends PrayerVoiceService {
+            public function __construct(private string $ffmpegBin, public array &$capturedVoices) {}
+
+            protected function synthesizeSegment(string $text, string $voice, string $outputPath, ?string $rate = null, ?string $pitch = null): bool
+            {
+                $this->capturedVoices[] = $voice;
+                $freq = str_starts_with($voice, 'ar-') ? 520 : (str_starts_with($voice, 'en-') ? 720 : 440);
+                $p = new \Symfony\Component\Process\Process([
+                    $this->ffmpegBin, '-y', '-f', 'lavfi', '-i', "sine=frequency={$freq}:duration=0.35", '-c:a', 'libmp3lame', '-b:a', '64k', $outputPath,
+                ]);
+                $p->run();
+
+                return $p->isSuccessful();
+            }
+        };
+        app()->instance(PrayerVoiceService::class, $fakeMultilingualService);
+
+        $job = new SendWaNotificationJob('payment_receipt', $tx->id);
+        $job->handle(app(WaResponderService::class));
+
+        $this->assertSame(['ar-SA-HamedNeural', 'id-ID-ArdiNeural', 'en-US-AndrewNeural'], $capturedVoices);
+
+        $expectedPath = 'prayers/generated/LAZ-3LANG-01.mp3';
+        $this->assertSame($expectedPath, $tx->fresh()->prayer_voice_generated_path);
+        Storage::disk('public')->assertExists($expectedPath);
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://crm.waresponder.com/api/v1/messages/send'
+            && $req['type'] === 'audio'
+            && str_contains($req['url'], $expectedPath));
+
+        // Admin preview endpoint works and rejects unauthorized roles
+        $pimpinan = User::where('role', 'pimpinan')->firstOrFail();
+        $this->actingAs($pimpinan)->postJson(route('admin.programs.preview-voice'), [
+            'title' => 'Air Bersih',
+        ])->assertStatus(403);
+
+        $admin = User::where('role', 'admin_program')->firstOrFail();
+        $this->actingAs($admin)->postJson(route('admin.programs.preview-voice'), [
+            'title' => 'Air Bersih',
+            'donor_name' => 'Akhyar',
+            'amount' => 100000,
+            'prayer_voice_language' => 'id',
+            'prayer_voice_gender' => 'male',
+            'prayer_voice_script' => $program->prayer_voice_script,
+        ])->assertOk()->assertJsonStructure(['url']);
     }
 }

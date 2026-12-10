@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\RupiahHelper;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -20,6 +21,10 @@ class Program extends Model
         'description',
         'prayer_text_template',
         'prayer_voice_path',
+        'prayer_voice_mode',
+        'prayer_voice_language',
+        'prayer_voice_gender',
+        'prayer_voice_script',
         'image_path',
         'target_amount',
         'start_date',
@@ -71,6 +76,7 @@ class Program extends Model
     public function renderPrayerText(string $donorName, int $amount): string
     {
         $formattedAmount = 'Rp ' . number_format($amount, 0, ',', '.');
+        $terbilangAmount = strtolower(RupiahHelper::terbilang($amount));
 
         $template = trim((string) $this->prayer_text_template);
         if ($template === '') {
@@ -80,10 +86,12 @@ class Program extends Model
                 . "Semoga Allah membalas kebaikan Bapak/Ibu {nama} dengan pahala berlipat, memberkahi harta dan keluarga, serta menjadikannya amal jariyah yang terus mengalir. Aamiin.";
         }
 
-        return str_replace(
-            ['{nama}', '{program}', '{nominal}'],
-            [$donorName, $this->title, $formattedAmount],
+        $rendered = str_replace(
+            ['{nama}', '{nama_sapaan}', '{program}', '{nominal}', '{nominal_terbilang}'],
+            [$donorName, $donorName, $this->title, $formattedAmount, $terbilangAmount],
             $template
         );
+
+        return preg_replace('/\[\/?(ar|id|en)\]/i', '', $rendered) ?? $rendered;
     }
 }

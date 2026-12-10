@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Setting;
 use App\Models\Transaction;
+use App\Services\PrayerVoiceService;
 use App\Services\WaResponderService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -138,14 +139,12 @@ class SendWaNotificationJob implements ShouldQueue
                 $prayerText = $primaryProgram->renderPrayerText($donor->name, (int) $transaction->gross_amount);
                 $waResponder->sendText($donor->phone_whatsapp, $prayerText);
 
-                $voiceProgram = $transaction->items
-                    ->pluck('program')
-                    ->first(fn ($p) => $p && ! empty($p->prayer_voice_path));
+                $effectiveVoicePath = app(PrayerVoiceService::class)->ensurePersonalizedVoice($transaction);
 
-                if ($voiceProgram?->prayer_voice_path) {
-                    $audioUrl = asset('storage/' . $voiceProgram->prayer_voice_path);
+                if ($effectiveVoicePath) {
+                    $audioUrl = asset('storage/' . $effectiveVoicePath);
                     if (app()->runningUnitTests() || ! $this->isLocalUrl($audioUrl)) {
-                        $ext = strtolower(pathinfo($voiceProgram->prayer_voice_path, PATHINFO_EXTENSION));
+                        $ext = strtolower(pathinfo($effectiveVoicePath, PATHINFO_EXTENSION)) ?: 'mp3';
                         $mimetype = match ($ext) {
                             'ogg', 'oga' => 'audio/ogg',
                             'wav' => 'audio/wav',
@@ -157,7 +156,7 @@ class SendWaNotificationJob implements ShouldQueue
                             $waResponder->sendAudio(
                                 $donor->phone_whatsapp,
                                 $audioUrl,
-                                "Doa-{$voiceProgram->code}.{$ext}",
+                                "Doa-{$transaction->invoice_number}.{$ext}",
                                 $mimetype
                             );
                         } catch (Throwable $audioError) {

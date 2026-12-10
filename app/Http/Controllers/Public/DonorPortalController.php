@@ -7,6 +7,7 @@ use App\Models\Donor;
 use App\Models\PushSubscription;
 use App\Models\Transaction;
 use App\Services\DonorNotificationInboxService;
+use App\Services\PrayerVoiceService;
 use App\Services\WaResponderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -67,9 +68,8 @@ class DonorPortalController extends Controller
             $prayerVoiceUrl = null;
             if ($t->status === 'paid' && $program) {
                 $prayerText = $program->renderPrayerText($t->display_donor_name, (int) $t->gross_amount);
-                $prayerVoiceUrl = $program->prayer_voice_path
-                    ? asset('storage/' . $program->prayer_voice_path)
-                    : null;
+                $voicePath = app(PrayerVoiceService::class)->resolveEffectiveVoicePath($t);
+                $prayerVoiceUrl = $voicePath ? asset('storage/' . $voicePath) : null;
             }
 
             return [

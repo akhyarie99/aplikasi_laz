@@ -13,6 +13,7 @@ use App\Models\Program;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
 use App\Services\MidtransService;
+use App\Services\PrayerVoiceService;
 use App\Services\ReportService;
 use App\Services\WaResponderService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -547,13 +548,11 @@ class DonationController extends Controller
             return null;
         }
 
-        $voiceProgram = $transaction->items
-            ->pluck('program')
-            ->first(fn ($p) => $p && ! empty($p->prayer_voice_path));
+        $voicePath = app(PrayerVoiceService::class)->resolveEffectiveVoicePath($transaction);
 
         return [
             'text' => $primaryProgram->renderPrayerText($transaction->display_donor_name, (int) $transaction->gross_amount),
-            'voice_url' => $voiceProgram?->prayer_voice_path ? asset('storage/' . $voiceProgram->prayer_voice_path) : null,
+            'voice_url' => $voicePath ? asset('storage/' . $voicePath) : null,
             'program_title' => $primaryProgram->title,
         ];
     }

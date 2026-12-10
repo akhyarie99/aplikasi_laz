@@ -29,6 +29,7 @@ class Transaction extends Model
         'paid_at',
         'expired_at',
         'wa_receipt_sent_at',
+        'prayer_voice_generated_path',
         'created_by',
     ];
 

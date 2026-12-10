@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import axios from 'axios';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import { formatRupiah, calcPercent } from '@/Utils/formatters';
-import { Plus, Pencil, Trash2, X, Volume2 } from 'lucide-vue-next';
+import { Plus, Pencil, Trash2, X, Volume2, Sparkles, Play } from 'lucide-vue-next';
 
 const props = defineProps({
     programs: Array,
@@ -16,6 +17,11 @@ const canEdit = computed(() => ['super_admin', 'admin_program', 'admin_keuangan'
 const modalOpen = ref(false);
 const editingId = ref(null);
 const existingPrayerVoiceUrl = ref(null);
+const previewDonorName = ref('Akhyar');
+const previewAmount = ref(100000);
+const previewAudioUrl = ref(null);
+const previewLoading = ref(false);
+const previewError = ref('');
 
 const form = useForm({
     category_id: props.categories?.[0]?.id || '',
@@ -23,6 +29,10 @@ const form = useForm({
     title: '',
     description: '',
     prayer_text_template: '',
+    prayer_voice_mode: 'hybrid',
+    prayer_voice_language: 'id',
+    prayer_voice_gender: 'male',
+    prayer_voice_script: '',
     target_amount: 50000000,
     start_date: '',
     end_date: '',
@@ -33,12 +43,59 @@ const form = useForm({
     remove_prayer_voice: false,
 });
 
+function applyPresetScript(preset) {
+    if (preset === 'ar_id') {
+        form.prayer_voice_language = 'id';
+        form.prayer_voice_script = `[ar]بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ، آَجَرَكَ اللَّهُ فِيمَا أَعْطَيْتَ وَبَارَكَ لَكَ فِيمَا أَبْقَيْتَ وَجَعَلَهُ لَكَ طَهُورًا.[/ar]
+
+Ya Allah Ya Rahman Ya Rahim, limpahkanlah pahala dan keberkahan kepada keluarga {nama_sapaan} atas donasi program {program} sebesar {nominal_terbilang} yang disalurkan melalui {lembaga}. Berkahkanlah umurnya, sehatkanlah keluarganya, lancarkanlah rezekinya, dan jadikanlah harta yang tersisa penuh keberkahan dunia dan akhirat.
+
+[ar]رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ، وَالْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ.[/ar]`;
+        return;
+    }
+
+    form.prayer_voice_language = 'id';
+    form.prayer_voice_script = `[ar]بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ، آَجَرَكَ اللَّهُ فِيمَا أَعْطَيْتَ وَبَارَكَ لَكَ فِيمَا أَبْقَيْتَ وَجَعَلَهُ لَكَ طَهُورًا.[/ar]
+
+Ya Allah, limpahkanlah pahala dan keberkahan kepada keluarga {nama_sapaan} atas donasi pada program {program} sebesar {nominal_terbilang} melalui {lembaga}.
+
+[en]May Allah reward {nama_en} and your beloved family abundantly for this charity of {nominal_en}, bless your sustenance, and make it continuous jariyah.[/en]
+
+[ar]رَبَّنَا تَقَبَّلْ مِنَّا إِنَّكَ أَنْتَ السَّمِيعُ الْعَلِيمُ، وَالْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ.[/ar]`;
+}
+
+async function runVoicePreview() {
+    previewError.value = '';
+    previewLoading.value = true;
+    try {
+        const res = await axios.post(route('admin.programs.preview-voice'), {
+            title: form.title || 'Program Kebaikan',
+            donor_name: previewDonorName.value || 'Akhyar',
+            amount: Number(previewAmount.value || 100000),
+            prayer_voice_language: form.prayer_voice_language,
+            prayer_voice_gender: form.prayer_voice_gender,
+            prayer_voice_script: form.prayer_voice_script,
+            prayer_text_template: form.prayer_text_template,
+        });
+        previewAudioUrl.value = res.data?.url || null;
+    } catch (err) {
+        previewError.value = err?.response?.data?.message || 'Gagal menghasilkan suara preview.';
+    } finally {
+        previewLoading.value = false;
+    }
+}
+
 function openCreate() {
     editingId.value = null;
     existingPrayerVoiceUrl.value = null;
+    previewAudioUrl.value = null;
+    previewError.value = '';
     form.reset();
     form.category_id = props.categories?.[0]?.id || '';
     form.status = 'active';
+    form.prayer_voice_mode = 'hybrid';
+    form.prayer_voice_language = 'id';
+    form.prayer_voice_gender = 'male';
     form.target_amount = 50000000;
     modalOpen.value = true;
 }
@@ -46,11 +103,17 @@ function openCreate() {
 function openEdit(p) {
     editingId.value = p.id;
     existingPrayerVoiceUrl.value = p.prayer_voice_url || null;
+    previewAudioUrl.value = null;
+    previewError.value = '';
     form.category_id = p.category_id;
     form.code = p.code;
     form.title = p.title;
     form.description = p.description;
     form.prayer_text_template = p.prayer_text_template || '';
+    form.prayer_voice_mode = p.prayer_voice_mode || 'hybrid';
+    form.prayer_voice_language = p.prayer_voice_language || 'id';
+    form.prayer_voice_gender = p.prayer_voice_gender || 'male';
+    form.prayer_voice_script = p.prayer_voice_script || '';
     form.target_amount = p.target_amount;
     form.start_date = p.start_date || '';
     form.end_date = p.end_date || '';
@@ -152,7 +215,10 @@ function deleteProgram(p) {
                             <span v-if="p.is_featured" class="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950 px-2 py-0.5 rounded-full">
                                 Unggulan
                             </span>
-                            <span v-if="p.prayer_voice_url" class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 dark:text-sky-300 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-full">
+                            <span v-if="p.prayer_voice_mode === 'full_ai'" class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-full">
+                                <Sparkles class="w-3 h-3" /> Voice AI ({{ (p.prayer_voice_language || 'id').toUpperCase() }})
+                            </span>
+                            <span v-else-if="p.prayer_voice_url && p.prayer_voice_mode !== 'disabled'" class="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 dark:text-sky-300 bg-blue-50 dark:bg-blue-950 px-2 py-0.5 rounded-full">
                                 <Volume2 class="w-3 h-3" /> Voice Doa
                             </span>
                         </div>
@@ -261,10 +327,122 @@ function deleteProgram(p) {
                                 Variabel otomatis: <code>{nama}</code>, <code>{program}</code>, <code>{nominal}</code>.
                             </p>
                         </div>
-                        <div>
+
+                        <!-- Voice AI & Multilingual Controls -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-blue-200/80 dark:border-slate-700">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Mode Voice Doa</label>
+                                <select
+                                    v-model="form.prayer_voice_mode"
+                                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold"
+                                >
+                                    <option value="full_ai">Full Voice AI (AR / ID / EN)</option>
+                                    <option value="hybrid">Kombinasi (Intro AI + Rekaman)</option>
+                                    <option value="template_only">Rekaman Template Saja</option>
+                                    <option value="disabled">Nonaktif (Teks Saja)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Bahasa Utama AI</label>
+                                <select
+                                    v-model="form.prayer_voice_language"
+                                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold"
+                                >
+                                    <option value="id">Indonesia (+ Auto Arab)</option>
+                                    <option value="ar">Arab (Fasih)</option>
+                                    <option value="en">Inggris (+ Auto Arab)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Suara AI</label>
+                                <select
+                                    v-model="form.prayer_voice_gender"
+                                    class="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold"
+                                >
+                                    <option value="male">Pria (Ardi / Hamed / Andrew)</option>
+                                    <option value="female">Wanita (Gadis / Zariyah / Jenny)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Full AI Multilingual Script & Live Preview -->
+                        <div v-if="form.prayer_voice_mode === 'full_ai'" class="space-y-2.5 pt-2 border-t border-blue-200/80 dark:border-slate-700">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <label class="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                    Naskah Suara AI (Arab + Indonesia + Inggris)
+                                </label>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <button
+                                        type="button"
+                                        @click="applyPresetScript('ar_id')"
+                                        class="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold cursor-pointer"
+                                    >
+                                        + Contoh Arab &amp; ID
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="applyPresetScript('3lang')"
+                                        class="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950/60 hover:bg-indigo-200 text-indigo-800 dark:text-indigo-300 text-[11px] font-bold cursor-pointer"
+                                    >
+                                        + Contoh 3 Bahasa (AR+ID+EN)
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea
+                                v-model="form.prayer_voice_script"
+                                rows="4"
+                                placeholder="Kosongkan untuk pakai doa bawaan Arab + Indonesia, atau tulis bebas dengan tag [ar]...[/ar], [en]...[/en], dan variabel {nama_sapaan}, {program}, {nominal_terbilang}."
+                                class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs leading-relaxed"
+                            ></textarea>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                                Teks berhuruf Arab otomatis dibaca fasih oleh suara Arab (<code>ar-SA</code>). Gunakan <code>[en]...[/en]</code> untuk kalimat Inggris, serta variabel <code>{nama_sapaan}</code>, <code>{nama_en}</code>, <code>{program}</code>, <code>{nominal_terbilang}</code>, <code>{nominal_en}</code>.
+                            </p>
+                        </div>
+
+                        <!-- Live Audio Preview Box (Available in Full AI & Kombinasi modes) -->
+                        <div
+                            v-if="form.prayer_voice_mode === 'full_ai' || form.prayer_voice_mode === 'hybrid'"
+                            class="bg-white dark:bg-slate-900 rounded-xl p-3 border border-slate-200 dark:border-slate-700 space-y-2"
+                        >
+                            <div class="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                                Uji Dengar Hasil Suara AI (Sebelum Disimpan)
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
+                                <input
+                                    v-model="previewDonorName"
+                                    type="text"
+                                    placeholder="Nama contoh (mis. Akhyar)"
+                                    class="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                                />
+                                <input
+                                    v-model.number="previewAmount"
+                                    type="number"
+                                    min="1000"
+                                    step="10000"
+                                    placeholder="Nominal (100000)"
+                                    class="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                                />
+                                <button
+                                    type="button"
+                                    :disabled="previewLoading"
+                                    @click="runVoicePreview"
+                                    class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                    <Play class="w-3.5 h-3.5" />
+                                    {{ previewLoading ? 'Memproses AI...' : 'Test Putar Suara AI' }}
+                                </button>
+                            </div>
+                            <p v-if="previewError" class="text-[11px] font-semibold text-rose-600">{{ previewError }}</p>
+                            <audio v-if="previewAudioUrl" :src="previewAudioUrl" controls autoplay class="w-full h-9"></audio>
+                        </div>
+
+                        <div v-if="form.prayer_voice_mode === 'hybrid' || form.prayer_voice_mode === 'template_only'">
                             <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                                Rekaman Voice Doa (MP3 / OGG / WAV / M4A, max 5MB)
+                                Rekaman Voice Doa (MP3 / OGG / WAV / M4A, max 10MB)
                             </label>
+                            <p class="text-[11px] text-blue-700/90 dark:text-sky-300/90 mb-2">
+                                Sistem otomatis menyambung intro suara sapaan menyebut <strong>nama donatur</strong> di awal rekaman doa ini saat donasi lunas (mode Hamba Allah memakai audio template asli).
+                            </p>
                             <div v-if="existingPrayerVoiceUrl && !form.remove_prayer_voice" class="mb-2 space-y-1.5">
                                 <audio :src="existingPrayerVoiceUrl" controls class="w-full h-9"></audio>
                                 <label class="inline-flex items-center gap-1.5 text-xs text-red-600 cursor-pointer">

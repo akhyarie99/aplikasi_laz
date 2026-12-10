@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\FundCategory;
 use App\Models\Program;
+use App\Services\PrayerVoiceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -37,6 +39,10 @@ class ProgramController extends Controller
                 'description' => $p->description,
                 'prayer_text_template' => $p->prayer_text_template,
                 'prayer_voice_url' => $p->prayer_voice_path ? asset('storage/' . $p->prayer_voice_path) : null,
+                'prayer_voice_mode' => $p->prayer_voice_mode ?: 'hybrid',
+                'prayer_voice_language' => $p->prayer_voice_language ?: 'id',
+                'prayer_voice_gender' => $p->prayer_voice_gender ?: 'male',
+                'prayer_voice_script' => $p->prayer_voice_script,
                 'image_url' => $p->image_path ? asset('storage/' . $p->image_path) : null,
                 'target_amount' => (int) $p->target_amount,
                 'collected_amount' => (int) ($p->collected_amount ?? 0),
@@ -63,13 +69,17 @@ class ProgramController extends Controller
             'title' => ['required', 'string', 'max:180'],
             'description' => ['required', 'string'],
             'prayer_text_template' => ['nullable', 'string', 'max:2000'],
+            'prayer_voice_mode' => ['nullable', 'in:hybrid,full_ai,template_only,disabled'],
+            'prayer_voice_language' => ['nullable', 'in:id,ar,en'],
+            'prayer_voice_gender' => ['nullable', 'in:male,female'],
+            'prayer_voice_script' => ['nullable', 'string', 'max:3000'],
             'target_amount' => ['required', 'integer', 'min:0'],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'is_featured' => ['boolean'],
             'status' => ['required', 'in:active,completed,archived'],
             'image' => ['nullable', 'image', 'max:2048'],
-            'prayer_voice' => ['nullable', 'file', 'mimes:mp3,ogg,oga,wav,m4a', 'max:5120'],
+            'prayer_voice' => ['nullable', 'file', 'mimes:mp3,ogg,oga,wav,m4a', 'max:10240'],
         ]);
 
         $imagePath = null;
@@ -90,6 +100,10 @@ class ProgramController extends Controller
             'description' => $validated['description'],
             'prayer_text_template' => $validated['prayer_text_template'] ?? null,
             'prayer_voice_path' => $prayerVoicePath,
+            'prayer_voice_mode' => $validated['prayer_voice_mode'] ?? 'hybrid',
+            'prayer_voice_language' => $validated['prayer_voice_language'] ?? 'id',
+            'prayer_voice_gender' => $validated['prayer_voice_gender'] ?? 'male',
+            'prayer_voice_script' => $validated['prayer_voice_script'] ?? null,
             'image_path' => $imagePath,
             'target_amount' => (int) $validated['target_amount'],
             'start_date' => $validated['start_date'] ?? null,
@@ -109,13 +123,17 @@ class ProgramController extends Controller
             'title' => ['required', 'string', 'max:180'],
             'description' => ['required', 'string'],
             'prayer_text_template' => ['nullable', 'string', 'max:2000'],
+            'prayer_voice_mode' => ['nullable', 'in:hybrid,full_ai,template_only,disabled'],
+            'prayer_voice_language' => ['nullable', 'in:id,ar,en'],
+            'prayer_voice_gender' => ['nullable', 'in:male,female'],
+            'prayer_voice_script' => ['nullable', 'string', 'max:3000'],
             'target_amount' => ['required', 'integer', 'min:0'],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'is_featured' => ['boolean'],
             'status' => ['required', 'in:active,completed,archived'],
             'image' => ['nullable', 'image', 'max:2048'],
-            'prayer_voice' => ['nullable', 'file', 'mimes:mp3,ogg,oga,wav,m4a', 'max:5120'],
+            'prayer_voice' => ['nullable', 'file', 'mimes:mp3,ogg,oga,wav,m4a', 'max:10240'],
             'remove_prayer_voice' => ['boolean'],
         ]);
 
@@ -149,6 +167,10 @@ class ProgramController extends Controller
             'description' => $validated['description'],
             'prayer_text_template' => $validated['prayer_text_template'] ?? null,
             'prayer_voice_path' => $prayerVoicePath,
+            'prayer_voice_mode' => $validated['prayer_voice_mode'] ?? ($program->prayer_voice_mode ?: 'hybrid'),
+            'prayer_voice_language' => $validated['prayer_voice_language'] ?? ($program->prayer_voice_language ?: 'id'),
+            'prayer_voice_gender' => $validated['prayer_voice_gender'] ?? ($program->prayer_voice_gender ?: 'male'),
+            'prayer_voice_script' => $validated['prayer_voice_script'] ?? null,
             'image_path' => $imagePath,
             'target_amount' => (int) $validated['target_amount'],
             'start_date' => $validated['start_date'] ?? null,
@@ -165,6 +187,47 @@ class ProgramController extends Controller
         $program->delete();
 
         return back()->with('success', 'Program donasi berhasil diarsipkan/dihapus.');
+    }
+
+    public function previewVoice(Request $request, PrayerVoiceService $voiceService): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:180'],
+            'donor_name' => ['nullable', 'string', 'max:80'],
+            'amount' => ['nullable', 'integer', 'min:1000', 'max:1000000000'],
+            'prayer_voice_language' => ['nullable', 'in:id,ar,en'],
+            'prayer_voice_gender' => ['nullable', 'in:male,female'],
+            'prayer_voice_script' => ['nullable', 'string', 'max:3000'],
+            'prayer_text_template' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $tempProgram = new Program([
+            'title' => $validated['title'],
+            'prayer_text_template' => $validated['prayer_text_template'] ?? null,
+            'prayer_voice_language' => $validated['prayer_voice_language'] ?? 'id',
+            'prayer_voice_gender' => $validated['prayer_voice_gender'] ?? 'male',
+            'prayer_voice_script' => $validated['prayer_voice_script'] ?? null,
+        ]);
+        $tempProgram->id = 0;
+
+        $relativePath = $voiceService->generatePreview(
+            program: $tempProgram,
+            donorName: trim((string) ($validated['donor_name'] ?: 'Akhyar')),
+            amount: (int) ($validated['amount'] ?: 100000),
+            overrideScript: $validated['prayer_voice_script'] ?? $validated['prayer_text_template'] ?? null,
+            overrideLang: $validated['prayer_voice_language'] ?? 'id',
+            overrideGender: $validated['prayer_voice_gender'] ?? 'male'
+        );
+
+        if (! $relativePath) {
+            return response()->json([
+                'message' => 'Gagal memproses audio preview. Pastikan koneksi internet & FFmpeg tersedia.',
+            ], 422);
+        }
+
+        return response()->json([
+            'url' => asset('storage/' . $relativePath),
+        ]);
     }
 
     protected function uniqueSlug(string $title, ?int $ignoreId = null): string
