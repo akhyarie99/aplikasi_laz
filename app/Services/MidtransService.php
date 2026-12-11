@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Jobs\SendWaNotificationJob;
-use App\Jobs\SendWebPushNotificationJob;
 use App\Models\Setting;
 use App\Models\Transaction;
 use Illuminate\Http\Client\RequestException;
@@ -15,6 +13,16 @@ use RuntimeException;
 
 class MidtransService
 {
+    public function isEnabled(): bool
+    {
+        $dbVal = $this->safeSetting('midtrans_enabled');
+        if ($dbVal !== null) {
+            return $dbVal === '1' || $dbVal === 'true';
+        }
+
+        return true;
+    }
+
     public function isProduction(): bool
     {
         $dbVal = $this->safeSetting('midtrans_is_production');
@@ -311,29 +319,11 @@ class MidtransService
 
             if ($transactionStatus === 'settlement' || ($transactionStatus === 'capture' && $fraudStatus === 'accept')) {
                 $adminFee = $this->calculateAdminFee($transaction, $payload);
-                $netAmount = max(0, (int) $transaction->gross_amount - $adminFee);
-
-                $transaction->update([
-                    'status' => 'paid',
-                    'paid_at' => now('Asia/Jakarta'),
-                    'admin_fee' => $adminFee,
-                    'net_amount' => $netAmount,
-                    'midtrans_transaction_id' => $payload['transaction_id'] ?? $transaction->midtrans_transaction_id,
-                    'midtrans_payload' => $payload,
-                ]);
-
-                SendWaNotificationJob::dispatch('payment_receipt', $transaction->id)->afterCommit();
-                WebPushService::dispatchDonorReceiptPush($transaction);
-
-                $transaction->loadMissing(['donor', 'items.program']);
-                $programTitle = $transaction->items->pluck('program.title')->filter()->implode(', ');
-                $amountFmt = 'Rp ' . number_format((int) $transaction->gross_amount, 0, ',', '.');
-                SendWebPushNotificationJob::dispatch(
-                    'Donasi Online Masuk!',
-                    "{$transaction->display_donor_name} berdonasi {$amountFmt} untuk {$programTitle}.",
-                    '/admin/transactions',
-                    'admin'
-                )->afterCommit();
+                $transaction->markPaidAndDispatchNotifications(
+                    adminFee: $adminFee,
+                    gatewayTransactionId: $payload['transaction_id'] ?? null,
+                    gatewayPayload: $payload
+                );
 
                 return 'paid';
             }
@@ -369,7 +359,12 @@ class MidtransService
      */
     public function syncPendingTransaction(Transaction $transaction): Transaction
     {
-        if ($transaction->status !== 'pending' || $transaction->payment_type === 'offline' || $this->serverKey() === '') {
+        if (
+            $transaction->status !== 'pending'
+            || $transaction->payment_type === 'offline'
+            || str_starts_with((string) $transaction->payment_channel, 'moota_')
+            || $this->serverKey() === ''
+        ) {
             return $transaction;
         }
 

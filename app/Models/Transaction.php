@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Jobs\SendWaNotificationJob;
+use App\Jobs\SendWebPushNotificationJob;
+use App\Services\WebPushService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,6 +22,8 @@ class Transaction extends Model
         'gross_amount',
         'admin_fee',
         'net_amount',
+        'unique_code',
+        'transfer_amount',
         'payment_type',
         'payment_channel',
         'midtrans_transaction_id',
@@ -40,6 +45,8 @@ class Transaction extends Model
             'gross_amount' => 'integer',
             'admin_fee' => 'integer',
             'net_amount' => 'integer',
+            'unique_code' => 'integer',
+            'transfer_amount' => 'integer',
             'midtrans_payload' => 'array',
             'paid_at' => 'datetime',
             'expired_at' => 'datetime',
@@ -97,5 +104,45 @@ class Transaction extends Model
             'invoiceNumber' => $this->invoice_number,
             'token' => $this->receiptVerificationToken(),
         ]);
+    }
+
+    /**
+     * Atomically mark a transaction as paid and dispatch WA receipt, donor push, and admin alert.
+     */
+    public function markPaidAndDispatchNotifications(
+        int $adminFee = 0,
+        ?string $gatewayTransactionId = null,
+        array $gatewayPayload = []
+    ): bool {
+        if ($this->status === 'paid') {
+            return false;
+        }
+
+        $safeFee = max(0, min($adminFee, (int) $this->gross_amount));
+        $netAmount = max(0, (int) $this->gross_amount - $safeFee);
+
+        $this->update([
+            'status' => 'paid',
+            'paid_at' => now('Asia/Jakarta'),
+            'admin_fee' => $safeFee,
+            'net_amount' => $netAmount,
+            'midtrans_transaction_id' => $gatewayTransactionId ?: $this->midtrans_transaction_id,
+            'midtrans_payload' => ! empty($gatewayPayload) ? $gatewayPayload : $this->midtrans_payload,
+        ]);
+
+        SendWaNotificationJob::dispatch('payment_receipt', $this->id)->afterCommit();
+        WebPushService::dispatchDonorReceiptPush($this);
+
+        $this->loadMissing(['donor', 'items.program']);
+        $programTitle = $this->items->pluck('program.title')->filter()->implode(', ');
+        $amountFmt = 'Rp ' . number_format((int) $this->gross_amount, 0, ',', '.');
+        SendWebPushNotificationJob::dispatch(
+            'Donasi Online Masuk!',
+            "{$this->display_donor_name} berdonasi {$amountFmt} untuk {$programTitle}.",
+            '/admin/transactions',
+            'admin'
+        )->afterCommit();
+
+        return true;
     }
 }

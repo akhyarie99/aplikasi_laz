@@ -8,6 +8,7 @@ use App\Models\PushSubscription;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\MidtransService;
+use App\Services\MootaService;
 use App\Services\WaResponderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -80,11 +81,21 @@ class WhatsappSettingController extends Controller
         ];
 
         $payment = [
+            'midtrans_enabled' => Setting::getValue('midtrans_enabled', '1') !== '0',
             'is_production' => Setting::getValue('midtrans_is_production') !== null
                 ? in_array(Setting::getValue('midtrans_is_production'), ['1', 'true'], true)
                 : (bool) config('services.midtrans.is_production', false),
             'server_key' => Setting::getValue('midtrans_server_key', (string) config('services.midtrans.server_key')),
             'client_key' => Setting::getValue('midtrans_client_key', (string) config('services.midtrans.client_key')),
+        ];
+
+        $mootaService = app(MootaService::class);
+        $moota = [
+            'enabled' => Setting::getValue('moota_enabled', '0') === '1',
+            'secret_token' => $mootaService->webhookSecret(),
+            'api_key' => $mootaService->apiKey(),
+            'accounts' => $mootaService->accounts(),
+            'webhook_url' => route('api.webhooks.moota'),
         ];
 
         $users = User::orderBy('id')->get(['id', 'name', 'email', 'role', 'phone', 'created_at']);
@@ -101,6 +112,7 @@ class WhatsappSettingController extends Controller
             'apiKey' => $apiKey,
             'profile' => $profile,
             'payment' => $payment,
+            'moota' => $moota,
             'users' => $users,
             'pushStats' => [
                 'total' => PushSubscription::count(),
@@ -379,16 +391,89 @@ class WhatsappSettingController extends Controller
     public function updatePayment(Request $request): RedirectResponse
     {
         $validated = $request->validate([
+            'midtrans_enabled' => ['sometimes', 'boolean'],
             'is_production' => ['required', 'boolean'],
-            'server_key' => ['required', 'string', 'max:255'],
-            'client_key' => ['required', 'string', 'max:255'],
+            'server_key' => ['nullable', 'string', 'max:255'],
+            'client_key' => ['nullable', 'string', 'max:255'],
         ]);
 
+        if (array_key_exists('midtrans_enabled', $validated)) {
+            Setting::setValue('midtrans_enabled', $validated['midtrans_enabled'] ? '1' : '0');
+        }
         Setting::setValue('midtrans_is_production', $validated['is_production'] ? '1' : '0');
-        Setting::setValue('midtrans_server_key', trim($validated['server_key']));
-        Setting::setValue('midtrans_client_key', trim($validated['client_key']));
+        if (array_key_exists('server_key', $validated) && $validated['server_key'] !== null) {
+            Setting::setValue('midtrans_server_key', trim($validated['server_key']));
+        }
+        if (array_key_exists('client_key', $validated) && $validated['client_key'] !== null) {
+            Setting::setValue('midtrans_client_key', trim($validated['client_key']));
+        }
 
-        return back()->with('success', 'Pengaturan Midtrans Core API berhasil disimpan.');
+        return back()->with('success', 'Pengaturan Midtrans berhasil disimpan.');
+    }
+
+    public function updateMoota(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'secret_token' => ['nullable', 'string', 'max:255'],
+            'api_key' => ['nullable', 'string', 'max:500'],
+            'accounts' => ['nullable', 'array', 'max:10'],
+            'accounts.*.bank_code' => ['required_with:accounts', 'string', 'max:30'],
+            'accounts.*.bank_name' => ['required_with:accounts', 'string', 'max:100'],
+            'accounts.*.account_number' => ['required_with:accounts', 'string', 'max:50'],
+            'accounts.*.account_holder' => ['required_with:accounts', 'string', 'max:150'],
+            'accounts.*.moota_bank_id' => ['nullable', 'string', 'max:80'],
+        ]);
+
+        $accounts = collect($validated['accounts'] ?? [])
+            ->map(fn ($row) => [
+                'bank_code' => strtolower(trim((string) $row['bank_code'])),
+                'bank_name' => trim((string) $row['bank_name']),
+                'account_number' => trim((string) $row['account_number']),
+                'account_holder' => trim((string) $row['account_holder']),
+                'moota_bank_id' => trim((string) ($row['moota_bank_id'] ?? '')),
+            ])
+            ->filter(fn ($row) => $row['account_number'] !== '')
+            ->values()
+            ->all();
+
+        if ($validated['enabled'] && empty($accounts)) {
+            return back()->withErrors([
+                'accounts' => 'Tambahkan minimal 1 rekening bank lembaga sebelum mengaktifkan Moota.',
+            ]);
+        }
+
+        Setting::setValue('moota_enabled', $validated['enabled'] ? '1' : '0');
+        Setting::setValue('moota_secret_token', trim((string) ($validated['secret_token'] ?? '')));
+        Setting::setValue('moota_api_key', trim((string) ($validated['api_key'] ?? '')));
+        Setting::setValue('moota_accounts', json_encode($accounts, JSON_UNESCAPED_UNICODE));
+
+        return back()->with('success', 'Pengaturan Transfer Bank Moota (Biaya 0%) berhasil disimpan.');
+    }
+
+    public function testMoota(MootaService $moota): RedirectResponse
+    {
+        try {
+            $banks = $moota->fetchRemoteBanks();
+
+            return back()->with('success', 'Koneksi API Moota berhasil! Ditemukan ' . count($banks) . ' rekening terdaftar.');
+        } catch (Throwable $e) {
+            return back()->with('error', 'Gagal terhubung ke API Moota: ' . $e->getMessage());
+        }
+    }
+
+    public function mootaBanks(MootaService $moota): JsonResponse
+    {
+        try {
+            return response()->json([
+                'banks' => $moota->fetchRemoteBanks(),
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'banks' => [],
+                'message' => 'Gagal mengambil daftar rekening Moota: ' . $e->getMessage(),
+            ], 422);
+        }
     }
 
     public function testPayment(MidtransService $midtrans): RedirectResponse

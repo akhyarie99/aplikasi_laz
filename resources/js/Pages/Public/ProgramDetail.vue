@@ -4,12 +4,16 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import PublicLayout from '@/Layouts/PublicLayout.vue';
 import { formatRupiah, calcPercent } from '@/Utils/formatters';
-import { ArrowLeft, QrCode, Building2, Heart, CheckCircle2, HandHeart, ShieldCheck } from 'lucide-vue-next';
+import { ArrowLeft, QrCode, Building2, Landmark, Heart, CheckCircle2, HandHeart, ShieldCheck } from 'lucide-vue-next';
 
 const props = defineProps({
     program: Object,
     recentDonations: Array,
     disbursements: Array,
+    paymentOptions: {
+        type: Object,
+        default: () => ({ midtrans_enabled: true, moota_enabled: false, moota_accounts: [] }),
+    },
 });
 
 const page = usePage();
@@ -62,6 +66,13 @@ async function toggleAamiin(item) {
     }
 }
 
+const midtransEnabled = computed(() => props.paymentOptions?.midtrans_enabled !== false);
+const mootaAccounts = computed(() => props.paymentOptions?.moota_accounts || []);
+const mootaEnabled = computed(() => Boolean(props.paymentOptions?.moota_enabled && mootaAccounts.value.length > 0));
+
+const defaultMethod = midtransEnabled.value ? 'qris' : (mootaEnabled.value ? 'moota' : 'qris');
+const defaultChannel = defaultMethod === 'moota' ? (mootaAccounts.value[0]?.bank_code || 'bsi') : 'qris';
+
 const form = useForm({
     program_id: props.program.id,
     amount: initialAmount,
@@ -70,8 +81,8 @@ const form = useForm({
     phone_whatsapp: donorAuth.value?.phone_whatsapp || '',
     email: donorAuth.value?.email || '',
     prayer_message: '',
-    payment_method: 'qris',
-    payment_channel: 'qris',
+    payment_method: defaultMethod,
+    payment_channel: defaultChannel,
 });
 
 function selectPreset(val) {
@@ -82,7 +93,9 @@ function selectPaymentMethod(method) {
     form.payment_method = method;
     if (method === 'qris') {
         form.payment_channel = 'qris';
-    } else if (form.payment_channel === 'qris') {
+    } else if (method === 'moota') {
+        form.payment_channel = mootaAccounts.value[0]?.bank_code || 'bsi';
+    } else if (form.payment_channel === 'qris' || !vaBanks.some((b) => b.code === form.payment_channel)) {
         form.payment_channel = 'bsi';
     }
 }
@@ -384,8 +397,9 @@ function submitDonation() {
                                 <label class="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
                                     Metode Pembayaran
                                 </label>
-                                <div class="grid grid-cols-2 gap-2.5 mb-3">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-3">
                                     <button
+                                        v-if="midtransEnabled"
                                         type="button"
                                         @click="selectPaymentMethod('qris')"
                                         :class="[
@@ -402,6 +416,7 @@ function submitDonation() {
                                         </div>
                                     </button>
                                     <button
+                                        v-if="midtransEnabled"
                                         type="button"
                                         @click="selectPaymentMethod('bank_transfer')"
                                         :class="[
@@ -417,6 +432,30 @@ function submitDonation() {
                                             <span class="block text-[10px] text-slate-500 dark:text-slate-400">BSI, BRI, BNI, Mandiri</span>
                                         </div>
                                     </button>
+                                    <button
+                                        v-if="mootaEnabled"
+                                        type="button"
+                                        @click="selectPaymentMethod('moota')"
+                                        :class="[
+                                            'p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer sm:col-span-2',
+                                            form.payment_method === 'moota'
+                                                ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 ring-1 ring-emerald-600'
+                                                : 'border-slate-200 dark:border-slate-700 hover:border-emerald-400',
+                                        ]"
+                                    >
+                                        <Landmark class="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                        <div class="flex-1 min-w-0">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <span class="block text-xs font-bold text-slate-900 dark:text-white">Transfer Bank Langsung</span>
+                                                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300">
+                                                    Biaya Admin 0%
+                                                </span>
+                                            </div>
+                                            <span class="block text-[10px] text-slate-500 dark:text-slate-400">
+                                                Langsung ke rekening lembaga • Verifikasi otomatis via kode unik
+                                            </span>
+                                        </div>
+                                    </button>
                                 </div>
 
                                 <div v-if="form.payment_method === 'bank_transfer'">
@@ -428,6 +467,20 @@ function submitDonation() {
                                             {{ bank.name }}
                                         </option>
                                     </select>
+                                </div>
+
+                                <div v-else-if="form.payment_method === 'moota'" class="space-y-2">
+                                    <select
+                                        v-model="form.payment_channel"
+                                        class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:ring-2 focus:ring-emerald-600"
+                                    >
+                                        <option v-for="acc in mootaAccounts" :key="acc.bank_code + acc.account_number" :value="acc.bank_code">
+                                            {{ acc.bank_name }} — {{ acc.account_number }} (a.n {{ acc.account_holder }})
+                                        </option>
+                                    </select>
+                                    <p class="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                                        Sistem menambahkan 3 digit kode unik agar donasi terverifikasi otomatis tanpa biaya potongan.
+                                    </p>
                                 </div>
                             </div>
 

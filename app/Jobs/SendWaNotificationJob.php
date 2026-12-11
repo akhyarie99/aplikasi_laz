@@ -72,6 +72,25 @@ class SendWaNotificationJob implements ShouldQueue
                     . "Silakan scan QRIS Dinamis pada gambar di atas melalui aplikasi e-wallet atau mobile banking Anda sebelum kedaluwarsa.";
 
                 $waResponder->sendImage($donor->phone_whatsapp, $transaction->qr_url, $caption);
+            } elseif (str_starts_with((string) $transaction->payment_channel, 'moota_') && $transaction->transfer_amount) {
+                $bankInfo = $transaction->midtrans_payload['moota_bank'] ?? [];
+                $bankName = $bankInfo['bank_name'] ?? strtoupper(str_replace('moota_', '', (string) $transaction->payment_channel));
+                $acctNo = $bankInfo['account_number'] ?? '-';
+                $acctHolder = $bankInfo['account_holder'] ?? $institutionName;
+                $exactTransfer = 'Rp ' . number_format((int) $transaction->transfer_amount, 0, ',', '.');
+
+                $text = "*{$institutionName}*\n\n"
+                    . "Assalamu'alaikum Bapak/Ibu *{$donor->name}*,\n"
+                    . "Berikut rincian *Transfer Langsung ke Rekening Lembaga* (Verifikasi Otomatis, Biaya 0%):\n\n"
+                    . "Program: *{$programTitles}*\n"
+                    . "No. Invoice: `{$transaction->invoice_number}`\n"
+                    . "Bank Tujuan: *{$bankName}*\n"
+                    . "No. Rekening: *{$acctNo}*\n"
+                    . "Atas Nama: *{$acctHolder}*\n"
+                    . "Nominal Transfer PERSIS: *{$exactTransfer}*\n\n"
+                    . "Mohon transfer *persis hingga 3 digit terakhir* agar sistem otomatis memverifikasi donasi & menerbitkan E-Kwitansi Anda.";
+
+                $waResponder->sendText($donor->phone_whatsapp, $text);
             } elseif ($transaction->payment_type === 'bank_transfer' && $transaction->va_number) {
                 $bankLabel = strtoupper($transaction->payment_channel);
                 $text = "*{$institutionName}*\n\n"

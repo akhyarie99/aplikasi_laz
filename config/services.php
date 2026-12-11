@@ -41,6 +41,11 @@ return [
         'client_key' => env('MIDTRANS_CLIENT_KEY'),
     ],
 
+    'moota' => [
+        'secret_token' => env('MOOTA_SECRET_TOKEN'),
+        'api_key' => env('MOOTA_API_KEY'),
+    ],
+
     'waresponder' => [
         'base_url' => env('WARESPONDER_BASE_URL', env('WA_RESPONDER_BASE_URL', 'https://crm.waresponder.com/api/v1')),
         'api_key' => env('WARESPONDER_API_KEY', env('WA_RESPONDER_TOKEN')),

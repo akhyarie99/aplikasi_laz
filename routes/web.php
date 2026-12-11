@@ -155,6 +155,9 @@ Route::prefix('admin')->name('admin.')->middleware(['auth'])->group(function () 
         Route::delete('/settings/users/{user}', [WhatsappSettingController::class, 'destroyUser'])->name('settings.users.destroy');
         Route::post('/settings/payment', [WhatsappSettingController::class, 'updatePayment'])->name('settings.payment.update');
         Route::post('/settings/payment/test', [WhatsappSettingController::class, 'testPayment'])->name('settings.payment.test');
+        Route::post('/settings/moota', [WhatsappSettingController::class, 'updateMoota'])->name('settings.moota.update');
+        Route::post('/settings/moota/test', [WhatsappSettingController::class, 'testMoota'])->name('settings.moota.test');
+        Route::get('/settings/moota/banks', [WhatsappSettingController::class, 'mootaBanks'])->name('settings.moota.banks');
         Route::post('/settings/push/broadcast', [PushSubscriptionController::class, 'sendBroadcast'])->name('settings.push.broadcast');
     });
 

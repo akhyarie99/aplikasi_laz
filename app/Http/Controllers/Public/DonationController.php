@@ -13,6 +13,7 @@ use App\Models\Program;
 use App\Models\Transaction;
 use App\Models\TransactionItem;
 use App\Services\MidtransService;
+use App\Services\MootaService;
 use App\Services\PrayerVoiceService;
 use App\Services\ReportService;
 use App\Services\WaResponderService;
@@ -332,7 +333,7 @@ class DonationController extends Controller
             ]);
     }
 
-    public function show(Program $program): Response
+    public function show(Program $program, MidtransService $midtrans, MootaService $moota): Response
     {
         $program->load('category');
 
@@ -385,12 +386,18 @@ class DonationController extends Controller
             ],
             'recentDonations' => $recentDonations,
             'disbursements' => $disbursements,
+            'paymentOptions' => [
+                'midtrans_enabled' => $midtrans->isEnabled(),
+                'moota_enabled' => $moota->isEnabled(),
+                'moota_accounts' => $moota->accounts(),
+            ],
         ]);
     }
 
     public function store(
         Request $request,
         MidtransService $midtransService,
+        MootaService $mootaService,
         WaResponderService $waResponder
     ): RedirectResponse {
         $validated = $request->validate([
@@ -401,8 +408,8 @@ class DonationController extends Controller
             'phone_whatsapp' => ['required', 'string', 'min:9', 'max:25'],
             'email' => ['nullable', 'email', 'max:120'],
             'prayer_message' => ['nullable', 'string', 'max:1000'],
-            'payment_method' => ['required', 'in:qris,bank_transfer'],
-            'payment_channel' => ['required', 'string', 'in:qris,bsi,bri,bni,mandiri,bca'],
+            'payment_method' => ['required', 'in:qris,bank_transfer,moota'],
+            'payment_channel' => ['required', 'string', 'max:40'],
         ], [
             'amount.min' => 'Nominal donasi minimal adalah Rp 10.000.',
             'phone_whatsapp.required' => 'Nomor WhatsApp wajib diisi untuk pengiriman QRIS & E-Kwitansi.',
@@ -418,10 +425,75 @@ class DonationController extends Controller
             return back()->withErrors(['phone_whatsapp' => 'Format nomor WhatsApp tidak valid.']);
         }
 
-        $paymentType = $validated['payment_method'];
+        $paymentMethod = $validated['payment_method'];
+
+        if ($paymentMethod === 'moota') {
+            if (! $mootaService->isEnabled()) {
+                return back()->withErrors(['payment_method' => 'Pembayaran Transfer Bank Moota belum diaktifkan.']);
+            }
+
+            $account = $mootaService->findAccountByBankCode($validated['payment_channel']);
+            if (! $account) {
+                return back()->withErrors(['payment_channel' => 'Rekening bank tujuan belum tersedia.']);
+            }
+
+            try {
+                $transaction = DB::transaction(function () use ($validated, $normalizedPhone, $program, $account, $mootaService) {
+                    $donor = Donor::firstOrCreate(
+                        ['phone_whatsapp' => $normalizedPhone],
+                        [
+                            'name' => $validated['donor_name'],
+                            'email' => $validated['email'] ?? null,
+                        ]
+                    );
+
+                    $donor->update([
+                        'name' => $validated['donor_name'],
+                        'email' => $validated['email'] ?? $donor->email,
+                    ]);
+
+                    $amount = (int) $validated['amount'];
+                    $uniqueCode = $mootaService->allocateUniqueCode($amount);
+
+                    $transaction = Transaction::create([
+                        'invoice_number' => Transaction::generateInvoiceNumber(),
+                        'donor_id' => $donor->id,
+                        'is_anonymous' => (bool) ($validated['is_anonymous'] ?? false),
+                        'gross_amount' => $amount,
+                        'admin_fee' => 0,
+                        'net_amount' => $amount,
+                        'payment_type' => 'bank_transfer',
+                        'payment_channel' => 'moota_' . $account['bank_code'],
+                        'status' => 'pending',
+                    ]);
+
+                    TransactionItem::create([
+                        'transaction_id' => $transaction->id,
+                        'program_id' => $program->id,
+                        'amount' => $amount,
+                        'prayer_message' => $validated['prayer_message'] ?? null,
+                    ]);
+
+                    return $mootaService->prepareTransfer($transaction, $account, $uniqueCode);
+                });
+
+                $request->session()->put('donor_id', $transaction->donor_id);
+                SendWaNotificationJob::dispatch('checkout_instruction', $transaction->id);
+
+                return redirect()->route('donations.status', $transaction->invoice_number);
+            } catch (Throwable $e) {
+                Log::error('Checkout donasi Moota gagal: ' . $e->getMessage());
+
+                return back()->withInput()->with('error', 'Maaf, gagal membuat instruksi transfer: ' . $e->getMessage());
+            }
+        }
+
+        $paymentType = $paymentMethod;
         $paymentChannel = $paymentType === 'qris' ? 'qris' : $validated['payment_channel'];
-        if ($paymentType === 'bank_transfer' && $paymentChannel === 'qris') {
-            return back()->withErrors(['payment_channel' => 'Pilih bank Virtual Account yang valid.']);
+        if ($paymentType === 'bank_transfer') {
+            if (! in_array($paymentChannel, ['bsi', 'bri', 'bni', 'mandiri', 'bca'], true)) {
+                return back()->withErrors(['payment_channel' => 'Pilih bank Virtual Account yang valid.']);
+            }
         }
 
         try {
@@ -484,14 +556,16 @@ class DonationController extends Controller
         }
     }
 
-    public function status(string $invoiceNumber, MidtransService $midtrans): Response
+    public function status(string $invoiceNumber, MidtransService $midtrans, MootaService $moota): Response
     {
         $transaction = Transaction::with(['donor', 'items.program.category'])
             ->where('invoice_number', $invoiceNumber)
             ->firstOrFail();
 
         if ($transaction->status === 'pending') {
-            $transaction = $midtrans->syncPendingTransaction($transaction);
+            $transaction = str_starts_with((string) $transaction->payment_channel, 'moota_')
+                ? $moota->syncPendingTransaction($transaction)
+                : $midtrans->syncPendingTransaction($transaction);
         }
 
         $receiptUrl = $transaction->status === 'paid'
@@ -503,6 +577,9 @@ class DonationController extends Controller
                 'invoice_number' => $transaction->invoice_number,
                 'donor_name' => $transaction->display_donor_name,
                 'gross_amount' => (int) $transaction->gross_amount,
+                'unique_code' => (int) ($transaction->unique_code ?? 0),
+                'transfer_amount' => $transaction->transfer_amount ? (int) $transaction->transfer_amount : null,
+                'moota_bank' => $transaction->midtrans_payload['moota_bank'] ?? null,
                 'payment_type' => $transaction->payment_type,
                 'payment_channel' => $transaction->payment_channel,
                 'qr_url' => $transaction->qr_url,
@@ -527,14 +604,16 @@ class DonationController extends Controller
         ]);
     }
 
-    public function statusApi(string $invoiceNumber, MidtransService $midtrans)
+    public function statusApi(string $invoiceNumber, MidtransService $midtrans, MootaService $moota)
     {
         $transaction = Transaction::with(['donor', 'items.program'])
             ->where('invoice_number', $invoiceNumber)
             ->firstOrFail();
 
         if ($transaction->status === 'pending') {
-            $transaction = $midtrans->syncPendingTransaction($transaction);
+            $transaction = str_starts_with((string) $transaction->payment_channel, 'moota_')
+                ? $moota->syncPendingTransaction($transaction)
+                : $midtrans->syncPendingTransaction($transaction);
         }
 
         return response()->json([

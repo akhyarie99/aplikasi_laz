@@ -348,6 +348,10 @@ class ReportService
         }
 
         if ($paymentType === 'bank_transfer') {
+            if (str_starts_with(strtolower($paymentChannel), 'moota_')) {
+                return 'Transfer Bank ' . strtoupper(substr($paymentChannel, 6)) . ' (Moota)';
+            }
+
             return 'Virtual Account ' . strtoupper($paymentChannel);
         }
 

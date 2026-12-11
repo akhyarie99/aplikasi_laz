@@ -22,6 +22,8 @@ import {
     Eye,
     EyeOff,
     CheckCircle2,
+    Landmark,
+    Copy,
 } from 'lucide-vue-next';
 
 const props = defineProps({
@@ -34,6 +36,7 @@ const props = defineProps({
     apiKey: String,
     profile: Object,
     payment: Object,
+    moota: Object,
     users: Array,
     pushStats: Object,
     publishedInfos: {
@@ -256,13 +259,104 @@ function sendPushBroadcast() {
     });
 }
 
-// 4. Midtrans Payment Settings
+// 4. Midtrans & Moota Payment Settings
 const showServerKey = ref(false);
+const showMootaSecret = ref(false);
+const showMootaApi = ref(false);
+const loadingMootaBanks = ref(false);
+const mootaBankError = ref('');
+const copiedMootaWebhook = ref(false);
+
 const paymentForm = useForm({
+    midtrans_enabled: props.payment?.midtrans_enabled !== false,
     is_production: Boolean(props.payment?.is_production),
     server_key: props.payment?.server_key || '',
     client_key: props.payment?.client_key || '',
 });
+
+const mootaForm = useForm({
+    enabled: Boolean(props.moota?.enabled),
+    secret_token: props.moota?.secret_token || '',
+    api_key: props.moota?.api_key || '',
+    accounts: (props.moota?.accounts || []).length
+        ? props.moota.accounts.map((a) => ({ ...a }))
+        : [
+              {
+                  bank_code: 'bsi',
+                  bank_name: 'Bank Syariah Indonesia (BSI)',
+                  account_number: '',
+                  account_holder: props.profile?.name || 'LAZ Al Azhar Cilacap',
+                  moota_bank_id: '',
+              },
+          ],
+});
+
+const mootaBankOptions = [
+    { code: 'bsi', name: 'Bank Syariah Indonesia (BSI)' },
+    { code: 'bri', name: 'Bank BRI' },
+    { code: 'bni', name: 'Bank BNI' },
+    { code: 'mandiri', name: 'Bank Mandiri' },
+    { code: 'bca', name: 'Bank BCA' },
+    { code: 'muamalat', name: 'Bank Muamalat' },
+    { code: 'btn', name: 'Bank BTN' },
+    { code: 'bank', name: 'Bank Lainnya' },
+];
+
+function addMootaAccount() {
+    mootaForm.accounts.push({
+        bank_code: 'bsi',
+        bank_name: 'Bank Syariah Indonesia (BSI)',
+        account_number: '',
+        account_holder: props.profile?.name || 'LAZ Al Azhar Cilacap',
+        moota_bank_id: '',
+    });
+}
+
+function removeMootaAccount(index) {
+    if (mootaForm.accounts.length <= 1) return;
+    mootaForm.accounts.splice(index, 1);
+}
+
+function onSelectMootaBank(acc) {
+    const found = mootaBankOptions.find((b) => b.code === acc.bank_code);
+    if (found && (!acc.bank_name || mootaBankOptions.some((b) => b.name === acc.bank_name))) {
+        acc.bank_name = found.name;
+    }
+}
+
+function saveMoota() {
+    mootaForm.post(route('admin.settings.moota.update'), { preserveScroll: true });
+}
+
+function testMoota() {
+    router.post(route('admin.settings.moota.test'), {}, { preserveScroll: true });
+}
+
+async function fetchMootaBanks() {
+    loadingMootaBanks.value = true;
+    mootaBankError.value = '';
+    try {
+        const res = await axios.get(route('admin.settings.moota.banks'));
+        if (Array.isArray(res.data?.banks) && res.data.banks.length > 0) {
+            mootaForm.accounts = res.data.banks;
+        } else {
+            mootaBankError.value = 'Belum ada rekening bank terdaftar di akun Moota Anda.';
+        }
+    } catch (e) {
+        mootaBankError.value = e?.response?.data?.message || 'Gagal mengambil daftar rekening. Simpan API Key Moota dulu.';
+    } finally {
+        loadingMootaBanks.value = false;
+    }
+}
+
+function copyMootaWebhookUrl() {
+    const url = props.moota?.webhook_url || `${window.location.origin}/api/webhooks/moota`;
+    navigator.clipboard?.writeText(url);
+    copiedMootaWebhook.value = true;
+    setTimeout(() => {
+        copiedMootaWebhook.value = false;
+    }, 2000);
+}
 
 function savePayment() {
     paymentForm.post(route('admin.settings.payment.update'), { preserveScroll: true });
@@ -891,98 +985,291 @@ function logout() {
             </div>
         </div>
 
-        <!-- TAB 4: METODE PEMBAYARAN (MIDTRANS) -->
-        <div v-if="currentTab === 'payment'" class="max-w-3xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-5">
-            <div>
-                <h2 class="font-bold text-slate-900 dark:text-white text-base">Konfigurasi Payment Gateway (Midtrans Core API)</h2>
-                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Mengatur kredensial QRIS Dinamis &amp; Virtual Account (BSI, BRI, BNI, Mandiri, BCA). Perubahan langsung aktif tanpa restart server.
-                </p>
+        <!-- TAB 4: METODE PEMBAYARAN (MIDTRANS & MOOTA) -->
+        <div v-if="currentTab === 'payment'" class="space-y-6 max-w-3xl">
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 class="font-bold text-slate-900 dark:text-white text-base">Konfigurasi Payment Gateway (Midtrans Core API &amp; Snap)</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Mengatur kredensial QRIS Dinamis &amp; Virtual Account (BSI, BRI, BNI, Mandiri, BCA). Perubahan langsung aktif tanpa restart server.
+                        </p>
+                    </div>
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+                        <input v-model="paymentForm.midtrans_enabled" type="checkbox" class="rounded text-blue-600 focus:ring-blue-600" />
+                        Aktifkan Midtrans
+                    </label>
+                </div>
+
+                <form @submit.prevent="savePayment" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">Mode Environment</label>
+                        <div class="grid grid-cols-2 gap-3 max-w-md">
+                            <button
+                                type="button"
+                                @click="paymentForm.is_production = false"
+                                :class="[
+                                    'py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition',
+                                    !paymentForm.is_production
+                                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-sky-300'
+                                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300',
+                                ]"
+                            >
+                                Sandbox (Testing)
+                            </button>
+                            <button
+                                type="button"
+                                @click="paymentForm.is_production = true"
+                                :class="[
+                                    'py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition',
+                                    paymentForm.is_production
+                                        ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300',
+                                ]"
+                            >
+                                Production (Live)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Midtrans Server Key</label>
+                        <div class="relative">
+                            <input
+                                v-model="paymentForm.server_key"
+                                :type="showServerKey ? 'text' : 'password'"
+                                placeholder="SB-Mid-server-..."
+                                class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
+                            />
+                            <button type="button" @click="showServerKey = !showServerKey" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer">
+                                <EyeOff v-if="showServerKey" class="w-4 h-4" />
+                                <Eye v-else class="w-4 h-4" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Midtrans Client Key</label>
+                        <input
+                            v-model="paymentForm.client_key"
+                            type="text"
+                            placeholder="SB-Mid-client-..."
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
+                        />
+                    </div>
+
+                    <div class="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-4 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                        <div class="font-bold text-slate-900 dark:text-white">Webhook Endpoint Midtrans:</div>
+                        <code class="block text-blue-700 dark:text-sky-400">POST /api/webhooks/midtrans</code>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button
+                            type="submit"
+                            :disabled="paymentForm.processing"
+                            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer"
+                        >
+                            <Save class="w-4 h-4" />
+                            {{ paymentForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan Midtrans' }}
+                        </button>
+                        <button
+                            type="button"
+                            @click="testPayment"
+                            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-sm font-bold cursor-pointer"
+                        >
+                            <CheckCircle2 class="w-4 h-4" />
+                            Tes Koneksi Midtrans
+                        </button>
+                    </div>
+                </form>
             </div>
 
-            <form @submit.prevent="savePayment" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">Mode Environment</label>
-                    <div class="grid grid-cols-2 gap-3 max-w-md">
+            <!-- MOOTA DIRECT BANK TRANSFER (0% FEE) -->
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xs space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <Landmark class="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-slate-900 dark:text-white text-base">
+                                Transfer Bank Otomatis via Moota.co <span class="ml-1 text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">Biaya 0%</span>
+                            </h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                Donatur transfer langsung ke rekening bank lembaga menggunakan 3 digit kode unik; Moota otomatis memverifikasi mutasi masuk &amp; mengirim E-Kwitansi + Voice Doa.
+                            </p>
+                        </div>
+                    </div>
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-800 dark:text-emerald-200 cursor-pointer shrink-0">
+                        <input v-model="mootaForm.enabled" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-600" />
+                        Aktifkan Moota
+                    </label>
+                </div>
+
+                <form @submit.prevent="saveMoota" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                                Webhook Secret Token Moota <span class="text-red-500">*</span>
+                            </label>
+                            <div class="relative">
+                                <input
+                                    v-model="mootaForm.secret_token"
+                                    :type="showMootaSecret ? 'text' : 'password'"
+                                    placeholder="Token rahasia webhook di dashboard Moota"
+                                    class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
+                                />
+                                <button type="button" @click="showMootaSecret = !showMootaSecret" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer">
+                                    <EyeOff v-if="showMootaSecret" class="w-4 h-4" />
+                                    <Eye v-else class="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                                API Key / Bearer Token Moota v2 (Opsional)
+                            </label>
+                            <div class="relative">
+                                <input
+                                    v-model="mootaForm.api_key"
+                                    :type="showMootaApi ? 'text' : 'password'"
+                                    placeholder="Untuk tarik rekening &amp; fallback cek mutasi"
+                                    class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
+                                />
+                                <button type="button" @click="showMootaApi = !showMootaApi" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer">
+                                    <EyeOff v-if="showMootaApi" class="w-4 h-4" />
+                                    <Eye v-else class="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-4 text-xs text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <div class="font-bold text-slate-900 dark:text-white">URL Webhook untuk Dashboard Moota:</div>
+                            <code class="text-emerald-700 dark:text-emerald-400 break-all">{{ moota?.webhook_url || '/api/webhooks/moota' }}</code>
+                        </div>
                         <button
                             type="button"
-                            @click="paymentForm.is_production = false"
-                            :class="[
-                                'py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition',
-                                !paymentForm.is_production
-                                    ? 'border-blue-600 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-sky-300'
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300',
-                            ]"
+                            @click="copyMootaWebhookUrl"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 cursor-pointer shrink-0"
                         >
-                            Sandbox (Testing)
+                            <Copy class="w-3.5 h-3.5" />
+                            {{ copiedMootaWebhook ? 'Tersalin!' : 'Salin URL' }}
+                        </button>
+                    </div>
+
+                    <!-- Bank Accounts List -->
+                    <div class="space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 dark:text-slate-200">Rekening Bank Tujuan Lembaga</label>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">Pilih bank yang muncul di formulir donasi (bisa lebih dari 1 rekening).</span>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    :disabled="loadingMootaBanks"
+                                    @click="fetchMootaBanks"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-xs font-bold cursor-pointer disabled:opacity-60"
+                                >
+                                    <RefreshCw :class="['w-3.5 h-3.5', loadingMootaBanks ? 'animate-spin' : '']" />
+                                    Tarik Rekening dari Moota
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="addMootaAccount"
+                                    class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300 border border-blue-200 dark:border-blue-800 text-xs font-bold cursor-pointer"
+                                >
+                                    <Plus class="w-3.5 h-3.5" />
+                                    Tambah Rekening
+                                </button>
+                            </div>
+                        </div>
+
+                        <p v-if="mootaBankError" class="text-xs text-red-600">{{ mootaBankError }}</p>
+                        <p v-if="mootaForm.errors.accounts" class="text-xs text-red-600">{{ mootaForm.errors.accounts }}</p>
+
+                        <div
+                            v-for="(acc, idx) in mootaForm.accounts"
+                            :key="idx"
+                            class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700"
+                        >
+                            <div class="sm:col-span-3">
+                                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Bank</label>
+                                <select
+                                    v-model="acc.bank_code"
+                                    @change="onSelectMootaBank(acc)"
+                                    class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                                >
+                                    <option v-for="b in mootaBankOptions" :key="b.code" :value="b.code">{{ b.name }}</option>
+                                </select>
+                            </div>
+                            <div class="sm:col-span-3">
+                                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nama Tampilan</label>
+                                <input
+                                    v-model="acc.bank_name"
+                                    type="text"
+                                    required
+                                    placeholder="BSI"
+                                    class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                                />
+                            </div>
+                            <div class="sm:col-span-3">
+                                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">No. Rekening</label>
+                                <input
+                                    v-model="acc.account_number"
+                                    type="text"
+                                    required
+                                    placeholder="7125777777"
+                                    class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white"
+                                />
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Atas Nama</label>
+                                <input
+                                    v-model="acc.account_holder"
+                                    type="text"
+                                    required
+                                    placeholder="LAZ Al Azhar"
+                                    class="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                                />
+                            </div>
+                            <div class="sm:col-span-1 flex items-end justify-end">
+                                <button
+                                    type="button"
+                                    :disabled="mootaForm.accounts.length <= 1"
+                                    @click="removeMootaAccount(idx)"
+                                    title="Hapus rekening"
+                                    class="p-2 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 cursor-pointer"
+                                >
+                                    <Trash2 class="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button
+                            type="submit"
+                            :disabled="mootaForm.processing"
+                            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
+                        >
+                            <Save class="w-4 h-4" />
+                            {{ mootaForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan Moota' }}
                         </button>
                         <button
                             type="button"
-                            @click="paymentForm.is_production = true"
-                            :class="[
-                                'py-2.5 px-4 rounded-xl border text-xs font-bold cursor-pointer transition',
-                                paymentForm.is_production
-                                    ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300',
-                            ]"
+                            @click="testMoota"
+                            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-sm font-bold cursor-pointer"
                         >
-                            Production (Live)
+                            <CheckCircle2 class="w-4 h-4 text-emerald-600" />
+                            Tes Koneksi API Moota
                         </button>
                     </div>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Midtrans Server Key</label>
-                    <div class="relative">
-                        <input
-                            v-model="paymentForm.server_key"
-                            :type="showServerKey ? 'text' : 'password'"
-                            required
-                            placeholder="SB-Mid-server-..."
-                            class="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
-                        />
-                        <button type="button" @click="showServerKey = !showServerKey" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 cursor-pointer">
-                            <EyeOff v-if="showServerKey" class="w-4 h-4" />
-                            <Eye v-else class="w-4 h-4" />
-                        </button>
-                    </div>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Midtrans Client Key</label>
-                    <input
-                        v-model="paymentForm.client_key"
-                        type="text"
-                        required
-                        placeholder="SB-Mid-client-..."
-                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-mono"
-                    />
-                </div>
-
-                <div class="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-4 text-xs text-slate-600 dark:text-slate-300 space-y-1">
-                    <div class="font-bold text-slate-900 dark:text-white">Webhook Endpoint Midtrans:</div>
-                    <code class="block text-blue-700 dark:text-sky-400">POST /api/webhooks/midtrans</code>
-                </div>
-
-                <div class="flex flex-wrap gap-2">
-                    <button
-                        type="submit"
-                        :disabled="paymentForm.processing"
-                        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold cursor-pointer"
-                    >
-                        <Save class="w-4 h-4" />
-                        {{ paymentForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan Midtrans' }}
-                    </button>
-                    <button
-                        type="button"
-                        @click="testPayment"
-                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-sm font-bold cursor-pointer"
-                    >
-                        <CheckCircle2 class="w-4 h-4" />
-                        Tes Koneksi Midtrans
-                    </button>
-                </div>
-            </form>
+                </form>
+            </div>
         </div>
 
         <!-- USER CRUD MODAL -->

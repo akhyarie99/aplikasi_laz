@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\MidtransWebhookController;
+use App\Http\Controllers\Api\MootaWebhookController;
 use App\Http\Controllers\Api\TelemetryController;
 use App\Http\Controllers\Public\DonationController;
 use App\Http\Controllers\Public\IslamicPortalController;
@@ -9,6 +10,8 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/webhooks/midtrans', [MidtransWebhookController::class, 'handle'])
     ->name('api.webhooks.midtrans');
+Route::post('/webhooks/moota', [MootaWebhookController::class, 'handle'])
+    ->name('api.webhooks.moota');
 
 Route::get('/transactions/{invoiceNumber}/status', [DonationController::class, 'statusApi'])
     ->name('api.transactions.status');
