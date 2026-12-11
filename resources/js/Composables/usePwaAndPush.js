@@ -101,6 +101,7 @@ export function usePwaAndPush() {
     });
 
     const hasNativePrompt = computed(() => Boolean(deferredPrompt.value));
+    const isSecureOrigin = computed(() => (typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true));
 
     const canInstall = computed(() => {
         return !isInstalled.value;
@@ -189,6 +190,10 @@ export function usePwaAndPush() {
     onMounted(() => {
         if (typeof window === 'undefined') return;
 
+        if (!deferredPrompt.value && window.__lazDeferredPrompt) {
+            deferredPrompt.value = window.__lazDeferredPrompt;
+        }
+
         isInstalled.value =
             window.matchMedia?.('(display-mode: standalone)').matches ||
             window.navigator.standalone === true ||
@@ -213,13 +218,20 @@ export function usePwaAndPush() {
             listenersAttached = true;
             window.addEventListener('beforeinstallprompt', (e) => {
                 e.preventDefault();
+                window.__lazDeferredPrompt = e;
                 deferredPrompt.value = e;
+            });
+            window.addEventListener('laz:installpromptready', () => {
+                if (window.__lazDeferredPrompt) {
+                    deferredPrompt.value = window.__lazDeferredPrompt;
+                }
             });
             window.addEventListener('appinstalled', () => {
                 isInstalled.value = true;
                 onboardingOpen.value = false;
                 installGuideStepOpen.value = false;
                 deferredPrompt.value = null;
+                window.__lazDeferredPrompt = null;
                 localStorage.setItem('laz_pwa_installed_ack', '1');
                 reportInstall('appinstalled');
             });
@@ -249,15 +261,17 @@ export function usePwaAndPush() {
             await enablePush().catch(() => {});
         }
 
-        if (deferredPrompt.value) {
-            deferredPrompt.value.prompt();
-            const choice = await deferredPrompt.value.userChoice;
+        const nativePrompt = deferredPrompt.value || (typeof window !== 'undefined' ? window.__lazDeferredPrompt : null);
+        if (nativePrompt) {
+            nativePrompt.prompt();
+            const choice = await nativePrompt.userChoice;
             if (choice?.outcome === 'accepted') {
                 isInstalled.value = true;
                 onboardingOpen.value = false;
                 localStorage.setItem('laz_pwa_installed_ack', '1');
             }
             deferredPrompt.value = null;
+            if (typeof window !== 'undefined') window.__lazDeferredPrompt = null;
             return;
         }
 
@@ -353,6 +367,7 @@ export function usePwaAndPush() {
     return {
         canInstall,
         hasNativePrompt,
+        isSecureOrigin,
         browserPlatform,
         isInstalled,
         isIos,

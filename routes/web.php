@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\TransactionController;
 use App\Http\Controllers\Admin\WhatsappSettingController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\DeployController;
 use App\Http\Controllers\Public\DonationController;
 use App\Http\Controllers\Public\DonorPortalController;
 use App\Http\Controllers\Public\IslamicPortalController;
@@ -22,6 +23,22 @@ use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\PwaController;
 use App\Http\Controllers\ReceiptController;
 use Illuminate\Support\Facades\Route;
+
+// Shared Hosting Helpers (Storage Fallback without Symlink + Browser Setup & Cron)
+Route::withoutMiddleware([
+    \Illuminate\Session\Middleware\StartSession::class,
+    \Illuminate\View\Middleware\ShareErrorsFromSession::class,
+    \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+    \App\Http\Middleware\HandleInertiaRequests::class,
+    \Illuminate\Cookie\Middleware\EncryptCookies::class,
+    \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
+])->group(function () {
+    Route::get('/storage/{path}', [DeployController::class, 'storageFallback'])
+        ->where('path', '.*')
+        ->name('storage.fallback');
+    Route::get('/deploy-setup', [DeployController::class, 'setup'])->name('deploy.setup');
+    Route::get('/cron/tick', [DeployController::class, 'cron'])->name('deploy.cron');
+});
 
 // PWA Manifest & Offline Fallback
 Route::get('/manifest.webmanifest', [PwaController::class, 'manifest'])->name('pwa.manifest');

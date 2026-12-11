@@ -561,4 +561,67 @@ class ProgramPrayerTest extends TestCase
             'prayer_voice_script' => $program->prayer_voice_script,
         ])->assertOk()->assertJsonStructure(['url']);
     }
+
+    public function test_pure_php_mp3_merge_works_without_ffmpeg_or_python(): void
+    {
+        Storage::fake('public');
+
+        $program = Program::where('code', 'PRG-AIR')->firstOrFail();
+        $program->update([
+            'prayer_voice_mode' => 'full_ai',
+            'prayer_voice_language' => 'id',
+            'prayer_voice_gender' => 'male',
+            'prayer_voice_script' => '[ar]بِسْمِ اللَّهِ[/ar] Semoga berkah untuk {nama_sapaan}.',
+        ]);
+
+        $donor = Donor::create(['name' => 'Fajar', 'gender' => 'L', 'phone_whatsapp' => '628123400099']);
+        $tx = Transaction::create([
+            'invoice_number' => 'LAZ-NOFFMPEG-01',
+            'donor_id' => $donor->id,
+            'is_anonymous' => false,
+            'gross_amount' => 100000,
+            'admin_fee' => 0,
+            'net_amount' => 100000,
+            'payment_type' => 'qris',
+            'payment_channel' => 'qris',
+            'status' => 'paid',
+            'paid_at' => now(),
+        ]);
+        TransactionItem::create([
+            'transaction_id' => $tx->id,
+            'program_id' => $program->id,
+            'amount' => 100000,
+        ]);
+
+        // Simulate shared hosting with neither FFmpeg nor Python binaries
+        $noBinaryService = new class extends PrayerVoiceService {
+            public function findFfmpeg(): ?string
+            {
+                return null;
+            }
+
+            public function findPython(): ?string
+            {
+                return null;
+            }
+
+            protected function synthesizeSegment(string $text, string $voice, string $outputPath, ?string $rate = null, ?string $pitch = null): bool
+            {
+                $fakeMp3Frame = "\xFF\xF3\x64\xC4" . str_repeat("\x11", 140);
+                file_put_contents($outputPath, "ID3\x03\x00\x00\x00\x00\x00\x00" . str_repeat($fakeMp3Frame, 8) . 'TAG' . str_repeat("\x00", 125));
+
+                return true;
+            }
+        };
+
+        $path = $noBinaryService->ensurePersonalizedVoice($tx);
+
+        $this->assertSame('prayers/generated/LAZ-NOFFMPEG-01.mp3', $path);
+        Storage::disk('public')->assertExists($path);
+
+        $mergedBytes = Storage::disk('public')->get($path);
+        $this->assertGreaterThan(2000, strlen($mergedBytes));
+        $this->assertStringStartsWith("\xFF\xF3\x64", $mergedBytes);
+        $this->assertStringNotContainsString('ID3', $mergedBytes);
+    }
 }

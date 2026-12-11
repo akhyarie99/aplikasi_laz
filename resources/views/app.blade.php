@@ -25,6 +25,17 @@
                         document.documentElement.classList.add('dark');
                     }
                 } catch (e) {}
+
+                window.__lazDeferredPrompt = null;
+                window.addEventListener('beforeinstallprompt', function (e) {
+                    e.preventDefault();
+                    window.__lazDeferredPrompt = e;
+                    window.dispatchEvent(new CustomEvent('laz:installpromptready'));
+                });
+                window.addEventListener('appinstalled', function () {
+                    window.__lazDeferredPrompt = null;
+                    try { localStorage.setItem('laz_pwa_installed_ack', '1'); } catch (err) {}
+                });
             })();
         </script>
         @routes

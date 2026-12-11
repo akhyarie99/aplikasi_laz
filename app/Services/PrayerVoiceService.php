@@ -479,15 +479,34 @@ class PrayerVoiceService
         ?string $rate = null,
         ?string $pitch = null
     ): bool {
+        $rateArg = $rate ?? (string) config('services.prayer_voice.tts_rate', '-11%');
+        $pitchArg = $pitch ?? '-3Hz';
+
+        // 1. Primary: pure-PHP Edge-TTS WebSocket client (works on shared hosting without Python/proc_open)
+        $edgeClient = app(EdgeTtsClient::class);
+        if ($edgeClient->synthesize($text, $voice, $outputPath, $rateArg, $pitchArg)) {
+            return true;
+        }
+
+        // If Microsoft's Indonesian voice drops transiently, retry with matching multilingual neural fallback
+        $fallbackVoice = match ($voice) {
+            'id-ID-ArdiNeural' => 'en-US-AndrewMultilingualNeural',
+            'id-ID-GadisNeural' => 'en-US-AvaMultilingualNeural',
+            default => null,
+        };
+        if ($fallbackVoice && $edgeClient->synthesize($text, $fallbackVoice, $outputPath, $rateArg, $pitchArg)) {
+            return true;
+        }
+
+        // 2. Fallback: local Python edge-tts binary if installed
         $python = $this->findPython();
         if (! $python) {
-            Log::warning('Python binary tidak ditemukan untuk sintesis voice doa.');
+            Log::warning('Sintesis voice doa gagal lewat EdgeTtsClient dan Python binary tidak tersedia.', [
+                'voice' => $voice,
+            ]);
 
             return false;
         }
-
-        $rateArg = $rate ?? (string) config('services.prayer_voice.tts_rate', '-11%');
-        $pitchArg = $pitch ?? '-3Hz';
 
         $process = new Process([
             $python,
@@ -520,6 +539,7 @@ class PrayerVoiceService
 
     /**
      * Merge 1..N audio files with matched loudness, breathing pauses, and optional soft warmth mastering.
+     * Falls back cleanly to pure-PHP MP3 frame concatenation on shared hosting without FFmpeg.
      *
      * @param array<int, string> $inputPaths
      */
@@ -536,14 +556,7 @@ class PrayerVoiceService
 
         $ffmpeg = $this->findFfmpeg();
         if (! $ffmpeg) {
-            // If only 1 MP3 clip and FFmpeg isn't installed, copy it directly
-            if (count($inputPaths) === 1 && str_ends_with(strtolower($inputPaths[0]), '.mp3')) {
-                return @copy($inputPaths[0], $outputPath);
-            }
-
-            Log::warning('FFmpeg binary tidak ditemukan untuk penggabungan voice doa.');
-
-            return false;
+            return $this->mergeMp3PurePhp($inputPaths, $outputPath, $gapSeconds);
         }
 
         $args = [$ffmpeg, '-y'];
@@ -597,6 +610,90 @@ class PrayerVoiceService
         }
 
         return true;
+    }
+
+    /**
+     * Pure-PHP MP3 frame concatenation fallback for shared hosting without FFmpeg.
+     *
+     * @param array<int, string> $inputPaths
+     */
+    protected function mergeMp3PurePhp(array $inputPaths, string $outputPath, float $gapSeconds = 0.45): bool
+    {
+        foreach ($inputPaths as $path) {
+            if (! str_ends_with(strtolower($path), '.mp3')) {
+                Log::info('Pure-PHP merge hanya mendukung format MP3 saat FFmpeg tidak tersedia.', ['file' => basename($path)]);
+
+                return false;
+            }
+        }
+
+        if (count($inputPaths) === 1) {
+            return @copy($inputPaths[0], $outputPath);
+        }
+
+        $strippedClips = [];
+        $allEdge24k48k = true;
+
+        foreach ($inputPaths as $path) {
+            $raw = @file_get_contents($path);
+            if ($raw === false || strlen($raw) < 128) {
+                return false;
+            }
+            $frames = $this->stripMp3MetadataTags($raw);
+            if (strlen($frames) < 128) {
+                return false;
+            }
+            if (substr($frames, 0, 3) !== "\xFF\xF3\x64") {
+                $allEdge24k48k = false;
+            }
+            $strippedClips[] = $frames;
+        }
+
+        // Insert brief 24kHz 48kbps mono MPEG-2 Layer 3 silence frames (24ms / 144B each) only when streams match
+        $silenceChunk = '';
+        if ($allEdge24k48k && $gapSeconds > 0) {
+            $frameCount = max(1, min(30, (int) round($gapSeconds / 0.024)));
+            $silentFrame = "\xFF\xF3\x64\xC4" . str_repeat("\x00", 140);
+            $silenceChunk = str_repeat($silentFrame, $frameCount);
+        }
+
+        $combined = implode($silenceChunk, $strippedClips);
+        $dir = dirname($outputPath);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        $written = @file_put_contents($outputPath, $combined);
+
+        return $written !== false && $written >= 512;
+    }
+
+    protected function stripMp3MetadataTags(string $data): string
+    {
+        if (strlen($data) >= 10 && str_starts_with($data, 'ID3')) {
+            $flags = ord($data[5]);
+            $tagSize = ((ord($data[6]) & 0x7F) << 21)
+                | ((ord($data[7]) & 0x7F) << 14)
+                | ((ord($data[8]) & 0x7F) << 7)
+                | (ord($data[9]) & 0x7F);
+            $headerLen = 10 + $tagSize + (($flags & 0x10) !== 0 ? 10 : 0);
+            if ($headerLen < strlen($data)) {
+                $data = substr($data, $headerLen);
+            }
+        }
+
+        if (strlen($data) > 128 && substr($data, -128, 3) === 'TAG') {
+            $data = substr($data, 0, -128);
+        }
+
+        $len = strlen($data);
+        for ($i = 0; $i < $len - 1; $i++) {
+            if (ord($data[$i]) === 0xFF && (ord($data[$i + 1]) & 0xE0) === 0xE0) {
+                return $i > 0 ? substr($data, $i) : $data;
+            }
+        }
+
+        return $data;
     }
 
     /**

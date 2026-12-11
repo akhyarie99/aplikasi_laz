@@ -17,6 +17,8 @@ import {
     Volume2,
     Sparkles,
     BellRing,
+    CreditCard,
+    ExternalLink,
 } from 'lucide-vue-next';
 
 const props = defineProps({
@@ -30,12 +32,76 @@ const receiptUrl = ref(props.transaction.receipt_url);
 const prayerResponse = ref(props.transaction.prayer_response || null);
 const copied = ref(false);
 const countdownText = ref('--:--');
+const snapLoading = ref(false);
+const snapScriptReady = ref(false);
 
 let pollInterval = null;
 let timerInterval = null;
 
 const isPaid = computed(() => status.value === 'paid');
 const isPending = computed(() => status.value === 'pending');
+const hasSnapFallback = computed(() => Boolean(props.transaction.snap_token || props.transaction.snap_redirect_url));
+
+function loadSnapScript() {
+    return new Promise((resolve) => {
+        if (typeof window === 'undefined') return resolve(false);
+        if (window.snap && typeof window.snap.pay === 'function') {
+            snapScriptReady.value = true;
+            return resolve(true);
+        }
+
+        const existing = document.getElementById('midtrans-snap-script');
+        if (existing) {
+            existing.addEventListener('load', () => {
+                snapScriptReady.value = Boolean(window.snap);
+                resolve(Boolean(window.snap));
+            });
+            return;
+        }
+
+        if (!props.transaction.midtrans_client_key) {
+            return resolve(false);
+        }
+
+        const script = document.createElement('script');
+        script.id = 'midtrans-snap-script';
+        script.src = props.transaction.midtrans_is_production
+            ? 'https://app.midtrans.com/snap/snap.js'
+            : 'https://app.sandbox.midtrans.com/snap/snap.js';
+        script.setAttribute('data-client-key', props.transaction.midtrans_client_key);
+        script.onload = () => {
+            snapScriptReady.value = Boolean(window.snap);
+            resolve(Boolean(window.snap));
+        };
+        script.onerror = () => resolve(false);
+        document.head.appendChild(script);
+    });
+}
+
+async function openSnapPayment() {
+    if (!isPending.value) return;
+    snapLoading.value = true;
+    try {
+        if (props.transaction.snap_token) {
+            const loaded = await loadSnapScript();
+            if (loaded && window.snap && typeof window.snap.pay === 'function') {
+                window.snap.pay(props.transaction.snap_token, {
+                    onSuccess: () => pollStatus(),
+                    onPending: () => pollStatus(),
+                    onError: () => pollStatus(),
+                    onClose: () => pollStatus(),
+                });
+                return;
+            }
+        }
+
+        if (props.transaction.snap_redirect_url) {
+            window.location.href = props.transaction.snap_redirect_url;
+        }
+    } finally {
+        snapLoading.value = false;
+    }
+}
 
 function updateCountdown() {
     if (!props.transaction.expired_at || !isPending.value) {
@@ -88,6 +154,9 @@ onMounted(() => {
 
     if (isPending.value) {
         pollInterval = setInterval(pollStatus, 5000);
+        if (hasSnapFallback.value && !props.transaction.qr_url && !props.transaction.va_number) {
+            loadSnapScript();
+        }
     }
 });
 
@@ -243,6 +312,45 @@ onUnmounted(() => {
                         <Copy class="w-3.5 h-3.5" />
                         {{ copied ? 'Nomor VA Disalin!' : 'Salin Nomor VA' }}
                     </button>
+                </div>
+
+                <!-- Midtrans Snap Fallback Display (when Core API direct channel isn't activated on merchant) -->
+                <div
+                    v-else-if="hasSnapFallback"
+                    class="bg-slate-50 dark:bg-slate-800 rounded-2xl p-6 border border-slate-200 dark:border-slate-700 text-center space-y-4"
+                >
+                    <div class="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-sky-400 flex items-center justify-center mx-auto">
+                        <CreditCard class="w-6 h-6" />
+                    </div>
+                    <div class="space-y-1">
+                        <p class="text-sm font-extrabold text-slate-900 dark:text-white">
+                            Selesaikan Pembayaran via Midtrans Snap
+                        </p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">
+                            Pilih QRIS, E-Wallet, atau Virtual Account pada jendela pembayaran resmi Midtrans di bawah ini.
+                        </p>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2.5 justify-center">
+                        <button
+                            type="button"
+                            :disabled="snapLoading"
+                            @click="openSnapPayment"
+                            class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold shadow-sm transition cursor-pointer disabled:opacity-60"
+                        >
+                            <CreditCard class="w-4 h-4" />
+                            {{ snapLoading ? 'Membuka Pembayaran...' : 'Bayar Sekarang (QRIS / VA)' }}
+                        </button>
+                        <a
+                            v-if="transaction.snap_redirect_url"
+                            :href="transaction.snap_redirect_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold transition"
+                        >
+                            <ExternalLink class="w-3.5 h-3.5" />
+                            Buka Halaman Midtrans
+                        </a>
+                    </div>
                 </div>
 
                 <div class="flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-2">

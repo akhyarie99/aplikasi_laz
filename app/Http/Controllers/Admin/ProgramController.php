@@ -221,7 +221,7 @@ class ProgramController extends Controller
 
         if (! $relativePath) {
             return response()->json([
-                'message' => 'Gagal memproses audio preview. Pastikan koneksi internet & FFmpeg tersedia.',
+                'message' => 'Gagal memproses audio preview. Pastikan koneksi internet server ke layanan TTS tersedia.',
             ], 422);
         }
 

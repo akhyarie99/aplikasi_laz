@@ -29,6 +29,7 @@ const institution = computed(() => page.props.institution || {
 const {
     isInstalled,
     hasNativePrompt,
+    isSecureOrigin,
     browserPlatform,
     onboardingOpen,
     installGuideStepOpen,
@@ -197,6 +198,12 @@ const alsoSubscribePush = ref(true);
 
             <!-- STEP B: Visual Step-by-Step Guide (When Browser Requires Manual Add-to-Home-Screen) -->
             <div v-else class="p-5 sm:p-6 space-y-4 overflow-y-auto">
+                <div
+                    v-if="!isSecureOrigin"
+                    class="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed"
+                >
+                    <strong>Info:</strong> Situs ini sedang dibuka via <strong>HTTP</strong> (belum HTTPS). Browser Chrome hanya mengizinkan tombol <strong>Install 1-Klik</strong> otomatis setelah SSL/HTTPS diaktifkan pada domain.
+                </div>
                 <div v-if="browserPlatform === 'ios'" class="space-y-3 text-xs text-slate-700 dark:text-slate-300">
                     <p class="font-bold text-slate-900 dark:text-white text-sm">Panduan Pemasangan di iPhone / iPad (Safari):</p>
                     <ol class="space-y-2.5">

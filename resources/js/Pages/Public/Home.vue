@@ -76,6 +76,46 @@ function isExternalUrl(url) {
     return /^https?:\/\//i.test(String(url || ''));
 }
 
+const metricCards = computed(() => [
+    {
+        key: 'donors',
+        label: 'Donatur',
+        value: formatNumber(props.stats?.total_donors || 0),
+        icon: Heart,
+        cardClass: 'bg-blue-50 dark:bg-blue-950/50 border-blue-200/80 dark:border-blue-800/80',
+        iconBg: 'bg-blue-600',
+        labelClass: 'text-blue-800 dark:text-sky-300',
+    },
+    {
+        key: 'collected',
+        label: 'Donasi',
+        value: formatRupiah(props.stats?.total_collected || 0),
+        icon: Wallet,
+        cardClass: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/80',
+        iconBg: 'bg-emerald-600',
+        labelClass: 'text-emerald-800 dark:text-emerald-300',
+    },
+    {
+        key: 'programs',
+        label: 'Program',
+        value: `${formatNumber(props.stats?.total_programs || 0)} Aktif`,
+        icon: LayoutGrid,
+        cardClass: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/80',
+        iconBg: 'bg-amber-500',
+        labelClass: 'text-amber-800 dark:text-amber-300',
+    },
+    {
+        key: 'disbursed',
+        label: 'Tersalurkan',
+        value: formatRupiah(props.stats?.total_disbursed || 0),
+        icon: TrendingUp,
+        href: route('public.reports'),
+        cardClass: 'bg-purple-50 dark:bg-purple-950/50 border-purple-200/80 dark:border-purple-800/80 hover:border-purple-400 transition',
+        iconBg: 'bg-purple-600',
+        labelClass: 'text-purple-800 dark:text-purple-300',
+    },
+]);
+
 onMounted(() => {
     slideTimer = setInterval(() => {
         if (!sliderPaused.value && slides.value.length > 1) {
@@ -92,11 +132,11 @@ onUnmounted(() => {
 <template>
     <Head title="Berbagi Kebaikan Menebar Manfaat" />
     <PublicLayout>
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-6">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
             <!-- Greeting & Featured Blue Banner (Mockup Screen 2) -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-5 items-stretch">
                 <!-- Left: Greeting + Featured Program Banner -->
-                <div class="lg:col-span-7 flex flex-col justify-between gap-4">
+                <div class="lg:col-span-7 flex flex-col justify-between gap-3 sm:gap-4">
                     <div class="flex items-center justify-between">
                         <div>
                             <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Assalamu'alaikum,</p>
@@ -112,7 +152,7 @@ onUnmounted(() => {
 
                     <!-- Interactive Hero Banner Carousel Slider -->
                     <div
-                        class="relative rounded-3xl overflow-hidden shadow-lg min-h-[225px] flex items-center group transition-colors duration-500 bg-gradient-to-br"
+                        class="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg min-h-[200px] sm:min-h-[225px] flex items-center group transition-colors duration-500 bg-gradient-to-br"
                         :class="slideGradient(activeSlide.theme_color)"
                         @mouseenter="sliderPaused = true"
                         @mouseleave="sliderPaused = false"
@@ -128,7 +168,7 @@ onUnmounted(() => {
                             :is="isExternalUrl(activeSlide.target_url) ? 'a' : Link"
                             :href="activeSlide.target_url || '/program'"
                             :target="isExternalUrl(activeSlide.target_url) ? '_blank' : undefined"
-                            class="relative z-10 p-6 sm:p-7 max-w-md space-y-3 text-white block w-full"
+                            class="relative z-10 p-5 sm:p-7 max-w-md space-y-2.5 sm:space-y-3 text-white block w-full"
                         >
                             <span
                                 :class="[
@@ -196,58 +236,35 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <!-- Right: 2x2 Colored Metric Grid (Mockup Screen 2) -->
-                <div class="lg:col-span-5 grid grid-cols-2 gap-3.5 content-end">
-                    <div class="rounded-2xl p-4 bg-blue-50 dark:bg-blue-950/50 border border-blue-200/80 dark:border-blue-800/80 shadow-xs flex flex-col justify-between">
-                        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center mb-3 shadow-xs">
-                            <Heart class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <span class="block text-xs font-semibold text-blue-800 dark:text-sky-300">Donatur</span>
-                            <span class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                                {{ formatNumber(stats.total_donors) }}
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="rounded-2xl p-4 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/80 shadow-xs flex flex-col justify-between">
-                        <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center mb-3 shadow-xs">
-                            <Wallet class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <span class="block text-xs font-semibold text-emerald-800 dark:text-emerald-300">Donasi</span>
-                            <span class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white truncate block">
-                                {{ formatRupiah(stats.total_collected) }}
-                            </span>
-                        </div>
-                    </div>
-
-                    <div class="rounded-2xl p-4 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/80 shadow-xs flex flex-col justify-between">
-                        <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center mb-3 shadow-xs">
-                            <LayoutGrid class="w-5 h-5" />
-                        </div>
-                        <div>
-                            <span class="block text-xs font-semibold text-amber-800 dark:text-amber-300">Program</span>
-                            <span class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                                {{ formatNumber(stats.total_programs) }} Aktif
-                            </span>
-                        </div>
-                    </div>
-
-                    <Link
-                        :href="route('public.reports')"
-                        class="rounded-2xl p-4 bg-purple-50 dark:bg-purple-950/50 border border-purple-200/80 dark:border-purple-800/80 shadow-xs flex flex-col justify-between hover:border-purple-400 transition"
+                <!-- Right: 2x2 Colored Metric Grid (Compact horizontal pills on mobile, stacked cards on desktop) -->
+                <div class="lg:col-span-5 grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:content-end">
+                    <component
+                        v-for="card in metricCards"
+                        :key="card.key"
+                        :is="card.href ? Link : 'div'"
+                        :href="card.href"
+                        :class="[
+                            'rounded-xl lg:rounded-2xl px-3 py-2.5 sm:p-3.5 lg:p-4 border shadow-xs flex flex-row lg:flex-col items-center lg:items-start lg:justify-between gap-2.5 lg:gap-0',
+                            card.cardClass,
+                        ]"
                     >
-                        <div class="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center mb-3 shadow-xs">
-                            <TrendingUp class="w-5 h-5" />
+                        <div
+                            :class="[
+                                'w-8 h-8 sm:w-9 sm:h-9 lg:w-10 lg:h-10 rounded-lg lg:rounded-xl text-white flex items-center justify-center shrink-0 lg:mb-3 shadow-xs',
+                                card.iconBg,
+                            ]"
+                        >
+                            <component :is="card.icon" class="w-4 h-4 lg:w-5 lg:h-5" />
                         </div>
-                        <div>
-                            <span class="block text-xs font-semibold text-purple-800 dark:text-purple-300">Tersalurkan</span>
-                            <span class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white truncate block">
-                                {{ formatRupiah(stats.total_disbursed) }}
+                        <div class="min-w-0 flex-1 lg:w-full">
+                            <span :class="['block text-[11px] lg:text-xs font-semibold leading-tight truncate', card.labelClass]">
+                                {{ card.label }}
+                            </span>
+                            <span class="block text-sm sm:text-base lg:text-lg font-extrabold text-slate-900 dark:text-white leading-tight truncate mt-0.5">
+                                {{ card.value }}
                             </span>
                         </div>
-                    </Link>
+                    </component>
                 </div>
             </div>
 

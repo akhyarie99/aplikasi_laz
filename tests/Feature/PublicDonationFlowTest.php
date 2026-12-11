@@ -129,4 +129,46 @@ class PublicDonationFlowTest extends TestCase
         $this->assertSame('bri', $tx->payment_channel);
         $this->assertSame('123456789012345', $tx->va_number);
     }
+
+    public function test_qris_checkout_falls_back_to_midtrans_snap_when_core_channel_not_activated(): void
+    {
+        Queue::fake();
+        config()->set('services.midtrans.server_key', 'Mid-server-prod-test');
+        config()->set('services.midtrans.client_key', 'Mid-client-prod-test');
+        config()->set('services.midtrans.is_production', true);
+
+        Http::fake([
+            'https://api.midtrans.com/v2/charge' => Http::response([
+                'status_code' => '402',
+                'status_message' => 'Payment channel is not activated.',
+            ], 200),
+            'https://app.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'snap-tok-12345',
+                'redirect_url' => 'https://app.midtrans.com/snap/v4/redirection/snap-tok-12345',
+            ], 201),
+        ]);
+
+        $program = Program::where('code', 'PRG-YTM')->firstOrFail();
+
+        $response = $this->post(route('donations.store'), [
+            'program_id' => $program->id,
+            'amount' => 50000,
+            'donor_name' => 'Budi Santoso',
+            'phone_whatsapp' => '081234567899',
+            'payment_method' => 'qris',
+            'payment_channel' => 'qris',
+        ]);
+
+        $tx = Transaction::latest('id')->first();
+        $this->assertNotNull($tx);
+        $this->assertSame('pending', $tx->status);
+        $this->assertSame('snap-tok-12345', $tx->midtrans_payload['snap_token'] ?? null);
+        $this->assertSame('https://app.midtrans.com/snap/v4/redirection/snap-tok-12345', $tx->midtrans_payload['snap_redirect_url'] ?? null);
+
+        $response->assertRedirect(route('donations.status', $tx->invoice_number));
+
+        $this->get(route('donations.status', $tx->invoice_number))
+            ->assertOk()
+            ->assertSee('snap-tok-12345');
+    }
 }

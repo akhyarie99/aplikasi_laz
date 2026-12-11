@@ -484,11 +484,15 @@ class DonationController extends Controller
         }
     }
 
-    public function status(string $invoiceNumber): Response
+    public function status(string $invoiceNumber, MidtransService $midtrans): Response
     {
         $transaction = Transaction::with(['donor', 'items.program.category'])
             ->where('invoice_number', $invoiceNumber)
             ->firstOrFail();
+
+        if ($transaction->status === 'pending') {
+            $transaction = $midtrans->syncPendingTransaction($transaction);
+        }
 
         $receiptUrl = $transaction->status === 'paid'
             ? $transaction->shortReceiptUrl()
@@ -503,6 +507,10 @@ class DonationController extends Controller
                 'payment_channel' => $transaction->payment_channel,
                 'qr_url' => $transaction->qr_url,
                 'va_number' => $transaction->va_number,
+                'snap_token' => $transaction->midtrans_payload['snap_token'] ?? null,
+                'snap_redirect_url' => $transaction->midtrans_payload['snap_redirect_url'] ?? null,
+                'midtrans_client_key' => $midtrans->clientKey(),
+                'midtrans_is_production' => $midtrans->isProduction(),
                 'status' => $transaction->status,
                 'paid_at' => $transaction->paid_at?->toIso8601String(),
                 'expired_at' => $transaction->expired_at?->toIso8601String(),
@@ -519,11 +527,15 @@ class DonationController extends Controller
         ]);
     }
 
-    public function statusApi(string $invoiceNumber)
+    public function statusApi(string $invoiceNumber, MidtransService $midtrans)
     {
         $transaction = Transaction::with(['donor', 'items.program'])
             ->where('invoice_number', $invoiceNumber)
             ->firstOrFail();
+
+        if ($transaction->status === 'pending') {
+            $transaction = $midtrans->syncPendingTransaction($transaction);
+        }
 
         return response()->json([
             'invoice_number' => $transaction->invoice_number,

@@ -10,6 +10,7 @@ use App\Models\TransactionItem;
 use Database\Seeders\FundCategorySeeder;
 use Database\Seeders\ProgramSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -144,5 +145,61 @@ class MidtransWebhookTest extends TestCase
         ])->assertOk();
 
         $this->assertSame('failed', $tx2->fresh()->status);
+    }
+
+    public function test_status_polling_reconciles_pending_transaction_via_midtrans_status_api_fallback(): void
+    {
+        Queue::fake();
+        $tx = $this->createPendingTransaction(100000, 'qris', 'qris');
+
+        Http::fake([
+            "https://api.sandbox.midtrans.com/v2/{$tx->invoice_number}/status" => Http::response([
+                'status_code' => '200',
+                'order_id' => $tx->invoice_number,
+                'gross_amount' => '100000.00',
+                'transaction_status' => 'settlement',
+                'transaction_id' => 'mid-fallback-777',
+            ], 200),
+        ]);
+
+        $this->getJson(route('api.transactions.status', $tx->invoice_number))
+            ->assertOk()
+            ->assertJson([
+                'invoice_number' => $tx->invoice_number,
+                'status' => 'paid',
+            ]);
+
+        $tx->refresh();
+        $this->assertSame('paid', $tx->status);
+        $this->assertSame(700, $tx->admin_fee);
+        Queue::assertPushedTimes(SendWaNotificationJob::class, 1);
+    }
+
+    public function test_charge_adds_override_notification_header_on_public_domain(): void
+    {
+        config()->set('services.midtrans.is_production', false);
+        $tx = $this->createPendingTransaction(100000, 'qris', 'qris');
+        URL::forceRootUrl('https://laz.kgumcilacap.com');
+        URL::forceScheme('https');
+
+        try {
+            Http::fake([
+                'https://api.sandbox.midtrans.com/v2/charge' => Http::response([
+                    'status_code' => '201',
+                    'transaction_id' => 'mid-override-001',
+                    'transaction_status' => 'pending',
+                ], 200),
+            ]);
+
+            app(\App\Services\MidtransService::class)->charge($tx);
+
+            Http::assertSent(function ($request) {
+                return $request->url() === 'https://api.sandbox.midtrans.com/v2/charge'
+                    && $request->header('X-Override-Notification') === ['https://laz.kgumcilacap.com/api/webhooks/midtrans'];
+            });
+        } finally {
+            URL::forceRootUrl(null);
+            URL::forceScheme(null);
+        }
     }
 }
